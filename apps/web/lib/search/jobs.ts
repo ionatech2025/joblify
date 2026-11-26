@@ -135,24 +135,29 @@ export async function searchJobs(
         status: 'PUBLISHED',
         deletedAt: null,
         company: { deletedAt: null },
-        ...(q
-          ? {
-              OR: [
-                { title: { contains: q, mode: 'insensitive' } },
-                { description: { contains: q, mode: 'insensitive' } },
-                {
-                  company: {
-                    companyProfile: { companyName: { contains: q, mode: 'insensitive' } },
-                  },
-                },
-              ],
-            }
-          : {}),
         ...(location ? { location: { contains: location, mode: 'insensitive' } } : {}),
         ...(workMode ? { workMode } : {}),
         ...(jobType ? { jobType } : {}),
         ...(experienceLevel ? { experienceLevel } : {}),
-        ...(salaryOverlapWhere(salaryMin, salaryMax) ?? {}),
+        // The keyword and the salary band are each an OR. Spread into one
+        // object, the salary's OR replaced the keyword's, so a salary filter
+        // silently dropped the search terms.
+        AND: [
+          q
+            ? {
+                OR: [
+                  { title: { contains: q, mode: 'insensitive' } },
+                  { description: { contains: q, mode: 'insensitive' } },
+                  {
+                    company: {
+                      companyProfile: { companyName: { contains: q, mode: 'insensitive' } },
+                    },
+                  },
+                ],
+              }
+            : {},
+          salaryOverlapWhere(salaryMin, salaryMax) ?? {},
+        ],
       };
 
       const orderBy: Prisma.JobPostOrderByWithRelationInput =
