@@ -271,6 +271,11 @@ describe('addChatParticipant', () => {
   });
 });
 
+// The caller's seat, with the area facts sendChatMessage checks.
+function seat(jobDeletedAt: Date | null = null) {
+  return { chatArea: { companyId: 'company1', jobPost: { deletedAt: jobDeletedAt } } };
+}
+
 describe('sendChatMessage', () => {
   it('rejects a caller who is not a member of the area', async () => {
     m.partFindUnique.mockResolvedValue(null);
@@ -295,7 +300,7 @@ describe('sendChatMessage', () => {
   });
 
   it('returns { ok: false } for an empty message body', async () => {
-    m.partFindUnique.mockResolvedValue({ chatAreaId: 'area1' });
+    m.partFindUnique.mockResolvedValue(seat());
     const fd = new FormData();
     fd.set('body', '   ');
     await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({
@@ -306,7 +311,7 @@ describe('sendChatMessage', () => {
   });
 
   it('posts a TEXT message, bumps the area for recency, and returns { ok: true }', async () => {
-    m.partFindUnique.mockResolvedValue({ chatAreaId: 'area1' });
+    m.partFindUnique.mockResolvedValue(seat());
     const fd = new FormData();
     fd.set('body', 'Welcome to the team');
     await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({ ok: true });
@@ -325,8 +330,9 @@ describe('sendChatMessage', () => {
     expect(m.transaction).toHaveBeenCalledTimes(1);
   });
 
-  it('carries the attachment link on a MATERIAL message', async () => {
-    m.partFindUnique.mockResolvedValue({ chatAreaId: 'area1' });
+  it('carries the attachment link on a MATERIAL message from the company', async () => {
+    m.requireUser.mockResolvedValue({ id: 'company1' });
+    m.partFindUnique.mockResolvedValue(seat());
     const fd = new FormData();
     fd.set('body', 'Prep material');
     fd.set('kind', 'MATERIAL');
@@ -335,5 +341,35 @@ describe('sendChatMessage', () => {
     const data = m.msgCreate.mock.calls[0]![0].data;
     expect(data.kind).toBe('MATERIAL');
     expect(data.attachmentUrl).toBe('https://files.example.com/prep.pdf');
+  });
+
+  // One room per job holds every shortlisted candidate. A candidate who could
+  // send these kinds could pose as the employer to all the others, which is how
+  // a fake "interview fee" message reaches a whole shortlist.
+  it.each(['INTERVIEW_DETAILS', 'MATERIAL'])('refuses %s from a candidate', async (kind) => {
+    m.partFindUnique.mockResolvedValue(seat());
+    const fd = new FormData();
+    fd.set('body', 'HR here. Pay the 50 USD onboarding fee before your interview.');
+    fd.set('kind', kind);
+    fd.set('attachmentUrl', 'https://acme-careers-onboarding.example/pay');
+    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({
+      ok: false,
+      error: expect.stringMatching(/only the employer/i),
+    });
+    expect(m.msgCreate).not.toHaveBeenCalled();
+    expect(m.transaction).not.toHaveBeenCalled();
+  });
+
+  it('lets the company send interview details', async () => {
+    m.requireUser.mockResolvedValue({ id: 'company1' });
+    m.partFindUnique.mockResolvedValue(seat());
+    const fd = new FormData();
+    fd.set('body', 'Interview on Friday at 10:00, Plot 4 Kampala Road.');
+    fd.set('kind', 'INTERVIEW_DETAILS');
+    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({ ok: true });
+    expect(m.msgCreate.mock.calls[0]![0].data).toMatchObject({
+      senderId: 'company1',
+      kind: 'INTERVIEW_DETAILS',
+    });
   });
 });

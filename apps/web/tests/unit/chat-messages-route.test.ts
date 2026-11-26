@@ -128,8 +128,53 @@ describe('GET /api/v1/chats/[id]/messages', () => {
     });
     const res = await GET(new Request('http://t/'), { params });
     const body = await res.json();
-    expect(body.messages[0].senderName).toBe('Participant');
+    expect(body.messages[0].senderName).toBe('Candidate');
     expect(JSON.stringify(body)).not.toContain('ada@x.test');
+  });
+
+  // Shortlisted candidates share one room per job. Their job hunt is their own,
+  // so a candidate sees the others only as "Candidate".
+  it('shows another candidate to a candidate as "Candidate", never by name', async () => {
+    m.currentUser.mockResolvedValue({ id: 'seeker2' });
+    m.areaFindFirst.mockResolvedValue({
+      ...AREA,
+      messages: [
+        row({
+          senderId: 'seeker1',
+          sender: { firstName: 'Ada', lastName: 'Lovelace', email: 'ada@x.test' },
+        }),
+      ],
+    });
+    const res = await GET(new Request('http://t/'), { params });
+    const body = await res.json();
+    expect(body.messages[0]).toMatchObject({ senderName: 'Candidate', employerName: null });
+    expect(JSON.stringify(body)).not.toMatch(/Ada|Lovelace|ada@x\.test/);
+  });
+
+  it('still shows the company each candidate by name', async () => {
+    m.currentUser.mockResolvedValue({ id: AREA.companyId });
+    m.areaFindFirst.mockResolvedValue({
+      ...AREA,
+      messages: [
+        row({
+          senderId: 'seeker1',
+          sender: { firstName: 'Ada', lastName: 'Lovelace', email: 'ada@x.test' },
+        }),
+      ],
+    });
+    const res = await GET(new Request('http://t/'), { params });
+    const body = await res.json();
+    expect(body.messages[0]).toMatchObject({ senderName: 'Ada Lovelace', employerName: null });
+  });
+
+  it("marks the company's messages with the employer's name, even under a recruiter's name", async () => {
+    m.areaFindFirst.mockResolvedValue({
+      ...AREA,
+      messages: [row({ sender: { firstName: 'Jane', lastName: 'Okello', email: 'jane@acme.test' } })],
+    });
+    const res = await GET(new Request('http://t/'), { params });
+    const body = await res.json();
+    expect(body.messages[0]).toMatchObject({ senderName: 'Jane Okello', employerName: 'Acme Inc.' });
   });
 
   it('prefers a real name over either fallback', async () => {

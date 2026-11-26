@@ -33,6 +33,7 @@ const message: ChatMessageDTO = {
   id: 'm1',
   senderId: 'company_1',
   senderName: 'Acme',
+  employerName: 'Acme',
   kind: 'TEXT',
   body: 'Welcome to the chat.',
   attachmentUrl: null,
@@ -64,9 +65,42 @@ describe('ChatThread', () => {
     render(<ChatThread currentUserId="seeker_1" messages={[]} />);
     expect(screen.getByRole('log', { name: 'Messages' }).textContent).toContain('No messages yet');
   });
+
+  it("marks the employer's messages with the company name", () => {
+    render(
+      <ChatThread
+        currentUserId="seeker_1"
+        messages={[{ ...message, senderName: 'Jane Okello', employerName: 'Acme Inc.' }]}
+      />,
+    );
+    expect(screen.getByText('Employer · Acme Inc.')).toBeDefined();
+  });
+
+  it("gives another candidate's message no employer marker", () => {
+    render(
+      <ChatThread
+        currentUserId="seeker_1"
+        messages={[
+          { ...message, senderId: 'seeker_2', senderName: 'Candidate', employerName: null },
+        ]}
+      />,
+    );
+    expect(screen.getByText('Candidate')).toBeDefined();
+    expect(screen.queryByText(/Employer/)).toBeNull();
+  });
 });
 
 describe('ChatComposer', () => {
+  it('offers a candidate no message type, so only the employer sends interview details', () => {
+    render(withQuery(<ChatComposer chatAreaId="area_1" />));
+    expect(screen.queryByRole('combobox', { name: 'Type' })).toBeNull();
+  });
+
+  it('offers the employer the message types', () => {
+    render(withQuery(<ChatComposer chatAreaId="area_1" asEmployer />));
+    expect(screen.getByRole('combobox', { name: 'Type' })).toBeDefined();
+  });
+
   it('turns a thrown send into an inline error and keeps the typed message', async () => {
     send.mockRejectedValue(new Error('fetch failed'));
     render(withQuery(<ChatComposer chatAreaId="area_1" />));
