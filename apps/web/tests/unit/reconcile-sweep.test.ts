@@ -1,4 +1,5 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { fakeModel } from './helpers/fake-prisma';
 
 // The algolia-reconcile cron's AI-derivation sweep (#37): bounded recovery of
 // resumes stranded with parsedJson/embedding NULL and published jobs with a
@@ -190,11 +191,39 @@ describe('algolia-reconcile sweep', () => {
     expect(body.sweep.applicationsRescored).toBe(1);
   });
 
-  it('scans a window as wide as the cron interval (default 26h), not 30 minutes', async () => {
-    await GET(req());
-    const where = m.jobFindMany.mock.calls[0]![0].where;
-    const hours = (Date.now() - where.updatedAt.gte.getTime()) / 3_600_000;
-    expect(hours).toBeGreaterThan(25.9);
-    expect(hours).toBeLessThan(26.1);
+  describe('which jobs it re-syncs to Algolia', () => {
+    const HOUR = 3_600_000;
+    const DAY = 24 * HOUR;
+    const now = Date.now();
+    const job = (id: string, updatedAgo: number, deadline: Date | null = null) => ({
+      id,
+      status: 'PUBLISHED',
+      deletedAt: null,
+      updatedAt: new Date(now - updatedAgo),
+      applicationDeadline: deadline,
+    });
+
+    async function resynced(rows: ReturnType<typeof job>[]) {
+      m.jobFindMany.mockImplementation(fakeModel(rows).findMany);
+      await GET(req());
+      return m.reindexJob.mock.calls.map(([id]) => id).sort();
+    }
+
+    it('scans a window as wide as the cron interval (default 26h), not 30 minutes', async () => {
+      expect(
+        await resynced([job('edited-25h-ago', 25 * HOUR), job('edited-27h-ago', 27 * HOUR)]),
+      ).toEqual(['edited-25h-ago']);
+    });
+
+    // Closing on the deadline changes no row, so updatedAt alone never catches it.
+    it('also re-syncs jobs whose deadline passed since the last run, so the index drops them', async () => {
+      expect(
+        await resynced([
+          job('closed-an-hour-ago', 30 * DAY, new Date(now - DAY - HOUR)),
+          job('closed-last-month', 30 * DAY, new Date(now - 30 * DAY)),
+          job('still-open', 30 * DAY, new Date(now)),
+        ]),
+      ).toEqual(['closed-an-hour-ago']);
+    });
   });
 });
