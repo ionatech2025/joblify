@@ -312,8 +312,14 @@ describe('addChatParticipant', () => {
 });
 
 // The caller's seat, with the area facts sendChatMessage checks.
-function seat(jobDeletedAt: Date | null = null) {
-  return { chatArea: { companyId: 'company1', jobPost: { deletedAt: jobDeletedAt } } };
+function seat(jobDeletedAt: Date | null = null, verificationStatus = 'VERIFIED') {
+  return {
+    chatArea: {
+      companyId: 'company1',
+      company: { companyProfile: { verificationStatus } },
+      jobPost: { deletedAt: jobDeletedAt },
+    },
+  };
 }
 
 describe('sendChatMessage', () => {
@@ -343,6 +349,26 @@ describe('sendChatMessage', () => {
     await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({
       ok: false,
       error: expect.stringMatching(/job was removed/i),
+    });
+    expect(m.msgCreate).not.toHaveBeenCalled();
+    expect(m.transaction).not.toHaveBeenCalled();
+  });
+
+  // An admin revokes a company caught running a scam. Its job rooms and its
+  // virtual-intern room must stop carrying messages at once, or it keeps
+  // working the people it already reached.
+  it.each([
+    ['the company', 'REJECTED', 'company1'],
+    ['a candidate', 'REJECTED', 'seeker1'],
+    ['the company', 'PENDING', 'company1'],
+  ])('refuses %s a send into the chat of a %s company', async (_who, status, id) => {
+    m.requireUser.mockResolvedValue({ id });
+    m.partFindUnique.mockResolvedValue(seat(null, status));
+    const fd = new FormData();
+    fd.set('body', 'Send the onboarding fee to this number.');
+    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({
+      ok: false,
+      error: expect.stringMatching(/no longer verified/i),
     });
     expect(m.msgCreate).not.toHaveBeenCalled();
     expect(m.transaction).not.toHaveBeenCalled();

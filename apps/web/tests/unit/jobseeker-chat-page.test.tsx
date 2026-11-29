@@ -71,7 +71,7 @@ const MESSAGES = [
   },
 ];
 
-function membership(jobPost: Record<string, unknown> = {}) {
+function membership(jobPost: Record<string, unknown> = {}, verificationStatus = 'VERIFIED') {
   return {
     chatAreaId: 'area1',
     userId: 'seeker1',
@@ -80,7 +80,9 @@ function membership(jobPost: Record<string, unknown> = {}) {
       kind: 'JOB',
       title: 'Backend Engineer',
       companyId: 'company1',
-      company: { companyProfile: { companyName: 'Acme Inc.', slug: 'acme-inc' } },
+      company: {
+        companyProfile: { companyName: 'Acme Inc.', slug: 'acme-inc', verificationStatus },
+      },
       jobPost: {
         title: 'Backend Engineer',
         slug: 'backend-engineer',
@@ -133,6 +135,14 @@ describe('jobseeker chat page', () => {
     const out = await page();
     expect(out).toContain('This job was removed, so this chat is closed to new messages.');
     expect(out).not.toContain('safety review');
+    expect(out).not.toContain('name="body"');
+  });
+
+  it('warns and hides the composer when the employer is no longer verified', async () => {
+    m.partFindUnique.mockResolvedValue(membership({}, 'REJECTED'));
+    const out = await page();
+    expect(out).toContain('This employer is no longer verified on Joblify.');
+    expect(out).toContain('Do not send money or personal documents');
     expect(out).not.toContain('name="body"');
   });
 
