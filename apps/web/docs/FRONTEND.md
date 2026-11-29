@@ -227,10 +227,10 @@ paragraph_ into the user's toast, in production only. It looks correct in dev
 (no redaction) and passes unit tests (which call the action directly and see the
 real string).
 
-| Kind             | Example                                                                       | How                                                                              |
-| ---------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Expected failure | rate limit, validation, "already applied", expired invitation, plan gate copy | `return fail('…')`                                                               |
-| Fault            | not signed in, not the owner, DB down, programmer error                       | `throw` — `AuthError`, `assertPlan`, or let it propagate to `error.tsx` + Sentry |
+| Kind             | Example                                                                     | How                                                                              |
+| ---------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Expected failure | rate limit, validation, passed deadline, expired invitation, plan gate copy | `return fail('…')`                                                               |
+| Fault            | not signed in, not the owner, DB down, programmer error                     | `throw` — `AuthError`, `assertPlan`, or let it propagate to `error.tsx` + Sentry |
 
 Client side, `unwrap()` re-throws an expected failure **on the client**, where
 nothing redacts it — so an existing `try/catch` + `err.message` handler keeps

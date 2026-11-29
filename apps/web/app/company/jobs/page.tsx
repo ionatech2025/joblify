@@ -47,6 +47,8 @@ type Row = {
   posted: Date;
   location: string | null;
   expired: boolean;
+  /** Deleted posts have no edit page; they link to their read-only applicants. */
+  deleted: boolean;
 };
 
 export default async function CompanyJobsPage({
@@ -67,9 +69,9 @@ export default async function CompanyJobsPage({
     : undefined;
   const href = makeHref(PATH, sp);
 
+  // A deleted post is archived, and stays listed so its applicants stay reachable.
   const where: Prisma.JobPostWhereInput = {
     companyId: user.id,
-    deletedAt: null,
     ...(status ? { status } : {}),
     // Search covers the two fields a recruiter actually remembers a post by.
     ...(query.q
@@ -110,12 +112,13 @@ export default async function CompanyJobsPage({
         applicationDeadline: true,
         publishedAt: true,
         createdAt: true,
+        deletedAt: true,
         _count: { select: { applications: true } },
       },
     }),
     db.jobPost.groupBy({
       by: ['status'],
-      where: { companyId: user.id, deletedAt: null },
+      where: { companyId: user.id },
       _count: { _all: true },
     }),
   ]);
@@ -130,6 +133,7 @@ export default async function CompanyJobsPage({
     posted: j.publishedAt ?? j.createdAt,
     location: j.location,
     expired: j.status === 'PUBLISHED' && applicationsClosed(j.applicationDeadline, now),
+    deleted: j.deletedAt !== null,
   }));
 
   const statusCount = new Map(byStatus.map((g) => [g.status, g._count._all]));
@@ -244,7 +248,9 @@ export default async function CompanyJobsPage({
                     {cards.map((j) => (
                       <KanbanCard key={j.id}>
                         <Link
-                          href={`/company/jobs/${j.id}/edit`}
+                          href={
+                            j.deleted ? `/company/applicants/${j.id}` : `/company/jobs/${j.id}/edit`
+                          }
                           className="text-fg block font-semibold no-underline hover:underline"
                         >
                           {j.title}
@@ -322,7 +328,13 @@ function COLUMNS(total: number): ListColumn<Row>[] {
       cell: (j) => (
         <div className="min-w-0">
           <Link
-            href={j.status === 'PUBLISHED' ? `/jobs/${j.slug}` : `/company/jobs/${j.id}/edit`}
+            href={
+              j.deleted
+                ? `/company/applicants/${j.id}`
+                : j.status === 'PUBLISHED'
+                  ? `/jobs/${j.slug}`
+                  : `/company/jobs/${j.id}/edit`
+            }
             className="text-fg font-medium no-underline hover:underline"
           >
             {j.title}
@@ -374,14 +386,15 @@ function COLUMNS(total: number): ListColumn<Row>[] {
       key: 'actions',
       header: 'Actions',
       align: 'end',
-      cell: (j) => (
-        <Link
-          href={`/company/jobs/${j.id}/edit`}
-          className="text-brand -mx-1 inline-flex min-h-6 items-center px-1 no-underline hover:underline"
-        >
-          Edit
-        </Link>
-      ),
+      cell: (j) =>
+        j.deleted ? null : (
+          <Link
+            href={`/company/jobs/${j.id}/edit`}
+            className="text-brand -mx-1 inline-flex min-h-6 items-center px-1 no-underline hover:underline"
+          >
+            Edit
+          </Link>
+        ),
     },
   ];
 }

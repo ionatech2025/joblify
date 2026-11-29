@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-11-29 — Application lifecycle
+
+- **No lost offers:** withdrawing sends the status on the candidate's screen and is refused with
+  "changed, refresh" when the company has moved the application since. The confirm names the
+  current status. A recruiter's stage move likewise sends the stage on the board, so a stale board
+  cannot pull a rejected candidate back to Interview.
+- **A revoked company cannot reach its candidates:** moving an applicant needs a verified company,
+  checked under a lock inside the write as publishing is, and a refused move sends no notice or
+  email (#130).
+- **Offer and Hired ask first:** both email the candidate, so the board confirms them the way it
+  already confirmed Reject.
+- **Deleted and removed jobs close their applications:** a company deleting a job, or an admin
+  removing one after a report, closes its open applications as Not selected. Candidates of a
+  deleted job are told their application was closed; a removed job's applicants already get the
+  safety warning. Revoking a company still only archives its jobs. The applicants board stays open
+  read-only for deleted and archived jobs, the jobs list shows deleted posts under Archived, and the
+  delete confirm says what happens to the applications.
+- **The board's cap counts open applications:** with closed stages hidden, the 200-row cap no
+  longer fills with hidden Hired, Rejected and Withdrawn rows, so the oldest open applicants stay
+  reachable.
+- **Cover letters:** the server counts a line break as one character, as the form's counter does,
+  so a letter that fits the counter is no longer refused as "Invalid application data.".
+- **Matches** leaves out jobs past their deadline, jobs already applied to, and jobs whose company
+  deleted its account.
+- **Apply errors:** a dropped connection or a server fault shows a plain message asking to submit
+  again, not "Failed to fetch" or React's production paragraph. A retry that finds the application
+  says it was received and links to it.
+
 ## 2026-11-29 — Admins can revoke a verified company
 
 - **Revoke a company:** the admin page lists the 50 most recently verified companies with their

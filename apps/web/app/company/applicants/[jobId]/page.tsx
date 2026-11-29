@@ -10,6 +10,7 @@ import { FacetChips, type Facet } from '@/app/components/console/search-view';
 import { FilterMenu } from '@/app/components/console/filter-menu';
 import { makeHref } from '@/lib/ui/list-params';
 import { buttonClasses } from '@/app/components/ui/button';
+import { CLOSED_APPLICATION_STATUSES } from '@/lib/ui/status';
 
 export const metadata = { title: 'Applicants' };
 
@@ -33,21 +34,30 @@ export default async function ApplicantsPage({
   // board; they are URL state, so they belong on the control panel — and the
   // sort now happens in the database rather than over the fetched array.
   const sort = sp.sort === 'match' ? 'match' : 'recent';
-  const showClosed = sp.showClosed === '1';
 
+  // A deleted job keeps its record of who applied. Nobody can move anyone on
+  // it, nor on an archived job, whose company is no longer verified.
   const job = await db.jobPost.findFirst({
-    where: { id: jobId, companyId: user.id, deletedAt: null },
+    where: { id: jobId, companyId: user.id },
     include: { chatArea: { select: { id: true } } },
   });
   if (!job) notFound();
+  const deleted = job.deletedAt !== null;
+  const readOnly = deleted || job.status === 'ARCHIVED';
+  // Deleting the job closed its open applications, so only closed stages hold anyone.
+  const showClosed = sp.showClosed === '1' || deleted;
 
   // A deleted account keeps its rows until the retention sweep hard-deletes it
   // 30 days later (workflows/retention.workflow.ts); employers stop seeing it now.
   const live = { jobPostId: jobId, jobSeeker: { deletedAt: null } };
-  const [applicantCount, applications, siblings] = await Promise.all([
+  // The cap counts only the stages on screen. Hidden closed rows used to fill
+  // it on a busy job and push the oldest open applicants out of reach.
+  const shown = showClosed ? live : { ...live, status: { notIn: CLOSED_APPLICATION_STATUSES } };
+  const [applicantCount, shownCount, applications, siblings] = await Promise.all([
     db.jobApplication.count({ where: live }),
+    db.jobApplication.count({ where: shown }),
     db.jobApplication.findMany({
-      where: live,
+      where: shown,
       orderBy:
         sort === 'match'
           ? // Unscored applications sort last rather than ahead of a 90% match,
@@ -102,7 +112,7 @@ export default async function ApplicantsPage({
     ...(sort === 'match'
       ? [{ group: 'Sort', label: 'Highest match', removeHref: href({ sort: null }) }]
       : []),
-    ...(showClosed
+    ...(showClosed && !deleted
       ? [{ group: 'Stages', label: 'Including closed', removeHref: href({ showClosed: null }) }]
       : []),
   ];
@@ -127,7 +137,8 @@ export default async function ApplicantsPage({
           <Breadcrumb
             items={[
               { label: 'Jobs', href: '/company/jobs' },
-              { label: job.title, href: `/company/jobs/${job.id}/edit` },
+              // A deleted job has no edit page left to link to.
+              { label: job.title, href: deleted ? undefined : `/company/jobs/${job.id}/edit` },
               { label: 'Applicants' },
             ]}
           />
@@ -162,22 +173,24 @@ export default async function ApplicantsPage({
                 },
               ]}
             />
-            <FilterMenu
-              label="Stages"
-              icon="EyeOff"
-              activeCount={showClosed ? 1 : 0}
-              groups={[
-                {
-                  items: [
-                    {
-                      label: 'Show closed stages',
-                      href: href({ showClosed: showClosed ? null : '1' }),
-                      active: showClosed,
-                    },
-                  ],
-                },
-              ]}
-            />
+            {deleted ? null : (
+              <FilterMenu
+                label="Stages"
+                icon="EyeOff"
+                activeCount={showClosed ? 1 : 0}
+                groups={[
+                  {
+                    items: [
+                      {
+                        label: 'Show closed stages',
+                        href: href({ showClosed: showClosed ? null : '1' }),
+                        active: showClosed,
+                      },
+                    ],
+                  },
+                ]}
+              />
+            )}
             <FacetChips facets={facets} clearHref={href({ sort: null, showClosed: null })} />
           </>
         }
@@ -189,24 +202,36 @@ export default async function ApplicantsPage({
             >
               Open chat area
             </Link>
-          ) : (
+          ) : readOnly ? undefined : (
             <ChatAreaButton kind="job" jobPostId={job.id} />
           )
         }
       />
       <ConsoleWidth className="py-3">
+        {readOnly ? (
+          <p
+            role="status"
+            className="bg-surface-sunken text-fg border-border rounded-card mb-2 border px-2.5 py-1.5 text-[12px]"
+          >
+            {deleted
+              ? 'This job was deleted, so its applicants are read-only. Applications still open when it was deleted were closed, and those candidates were told.'
+              : 'This job is archived, so its applicants are read-only.'}
+          </p>
+        ) : null}
         {/* No inline <Suspense> any more: the board used to read
             useSearchParams() for its own sort/showClosed state, which required
             a boundary. Those are now read on the server and passed down, so the
             board is a plain client island over already-ordered rows. */}
-        {applicantCount > BOARD_CAP ? (
+        {shownCount > BOARD_CAP ? (
           <p className="text-warn bg-warn-subtle rounded-card border-warn/25 mb-2 border px-2.5 py-1.5 text-[12px]">
-            Showing the first {BOARD_CAP} of {applicantCount} applicants, ordered by{' '}
-            {sort === 'match' ? 'match score' : 'most recent'}.
+            Showing the first {BOARD_CAP} of {shownCount} {showClosed ? '' : 'open '}applicants,
+            ordered by {sort === 'match' ? 'match score' : 'most recent'}.
           </p>
         ) : null}
         <ApplicantsBoard
           showClosed={showClosed}
+          readOnly={readOnly}
+          hiddenClosed={applicantCount - shownCount}
           applications={applications.map((a) => ({
             id: a.id,
             status: a.status,

@@ -3,7 +3,7 @@
 import { updateTag } from 'next/cache';
 import { z } from 'zod';
 import { headers } from 'next/headers';
-import { Prisma } from '@prisma/client';
+import { Prisma, type ApplicationStatus } from '@prisma/client';
 import { requireRole, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { applyLimit } from '@/lib/ratelimit';
@@ -26,14 +26,24 @@ const ApplySchema = z.object({
   jobId: z.string().uuid(),
   jobSlug: z.string().min(1),
   resumeId: z.string().uuid(),
-  coverLetter: z.string().max(5000).optional(),
+  // Form submission sends each line break as CRLF; the textarea's counter
+  // counts one character, so the limit has to as well.
+  coverLetter: z
+    .string()
+    .transform((s) => s.replaceAll('\r\n', '\n'))
+    .pipe(z.string().max(5000))
+    .optional(),
   acknowledgedDataUse: z.literal('on'),
 });
 
 const RESUME_GONE = 'That résumé is no longer available. Choose another.';
 class ResumeGone extends Error {}
 
-export async function submitApplication(formData: FormData): Promise<ActionResult> {
+// 'already-applied' is a success: it is how a retry after a dropped
+// connection learns the first attempt went through.
+export type ApplyOutcome = 'submitted' | 'already-applied';
+
+export async function submitApplication(formData: FormData): Promise<ActionResult<ApplyOutcome>> {
   // 1. BotID Pro on the apply funnel.
   const verdict = await checkBotId();
   if (verdict.isBot) return fail('Suspicious traffic. Please try again.');
@@ -86,7 +96,7 @@ export async function submitApplication(formData: FormData): Promise<ActionResul
     where: { jobPostId_jobSeekerId: { jobPostId: job.id, jobSeekerId: user.id } },
     select: { id: true },
   });
-  if (existing) return fail('You already applied to this job.');
+  if (existing) return succeed('already-applied');
 
   // 6. Rate limit per user (20/day).
   const rl = await applyLimit(user.id);
@@ -143,7 +153,7 @@ export async function submitApplication(formData: FormData): Promise<ActionResul
     throw err;
   });
   if (application === 'resume-gone') return fail(RESUME_GONE);
-  if (!application) return succeed();
+  if (!application) return succeed('already-applied');
 
   // 9. Invalidate downstream caches.
   updateTag(tags.userApplications(user.id));
@@ -191,12 +201,20 @@ export async function submitApplication(formData: FormData): Promise<ActionResul
     { applicationId: application.id, userId: user.id, jobId: job.id },
     'application submitted',
   );
-  return succeed();
+  return succeed('submitted');
 }
 
 class ApplicationMovedError extends Error {}
 
-export async function withdrawApplication(applicationId: string): Promise<ActionResult> {
+const WITHDRAWAL_MOVED =
+  'This application changed before your withdrawal was saved, so nothing was changed. Refresh to see its current status.';
+
+// `seenStatus` is the status on the candidate's screen. The list does not
+// poll, so the database can hold an offer the candidate has not seen yet.
+export async function withdrawApplication(
+  applicationId: string,
+  seenStatus: ApplicationStatus,
+): Promise<ActionResult> {
   const user = await requireRole('JOB_SEEKER');
 
   const application = await db.jobApplication.findFirst({
@@ -204,6 +222,10 @@ export async function withdrawApplication(applicationId: string): Promise<Action
     include: { jobPost: { select: { id: true, title: true, companyId: true } } },
   });
   if (!application) throw new AuthError('FORBIDDEN');
+  if (application.status !== seenStatus) {
+    updateTag(tags.userApplications(user.id));
+    return fail(WITHDRAWAL_MOVED);
+  }
   if (CLOSED_APPLICATION_STATUSES.includes(application.status)) {
     return fail('Cannot withdraw an already closed application.');
   }
@@ -223,10 +245,10 @@ export async function withdrawApplication(applicationId: string): Promise<Action
         after: () => ({ status: 'WITHDRAWN' }),
       },
       async (tx) => {
-        // Only from the status the candidate saw: a recruiter's decision that
-        // lands in between must not be overwritten by the withdrawal.
+        // A recruiter's decision that lands after the read above must not be
+        // overwritten by the withdrawal either.
         const { count } = await tx.jobApplication.updateMany({
-          where: { id: applicationId, status: application.status },
+          where: { id: applicationId, status: seenStatus },
           data: { status: 'WITHDRAWN' },
         });
         if (count === 0) throw new ApplicationMovedError();
@@ -250,9 +272,7 @@ export async function withdrawApplication(applicationId: string): Promise<Action
   } catch (err) {
     if (!(err instanceof ApplicationMovedError)) throw err;
     updateTag(tags.userApplications(user.id));
-    return fail(
-      'This application changed before your withdrawal was saved, so nothing was changed. Refresh to see its current status.',
-    );
+    return fail(WITHDRAWAL_MOVED);
   }
 
   updateTag(tags.userApplications(user.id));

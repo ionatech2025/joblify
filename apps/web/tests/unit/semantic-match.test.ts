@@ -96,6 +96,41 @@ describe('getRecommendedJobs', () => {
     expect(result[0]!.companyName).toBe('Company');
   });
 
+  // $queryRaw is a tagged template: calls[0][0] is the strings array, the rest
+  // are the bound parameters. The filters must sit in the ranking query itself:
+  // filtering after LIMIT would hand back fewer than `limit` matches.
+  it('ranks only jobs the seeker can still apply to: open deadline, not applied to, live company', async () => {
+    m.queryRaw.mockResolvedValue([]);
+    const now = Date.now();
+    await getRecommendedJobs('seeker1');
+    const call = m.queryRaw.mock.calls[0]!;
+    const sql = (call[0] as string[]).join('?').replace(/\s+/g, ' ');
+    const params = call.slice(1);
+    const limitAt = sql.indexOf('LIMIT ?', sql.indexOf('ORDER BY jp.embedding'));
+
+    const deadline = sql.indexOf(
+      'jp."applicationDeadline" IS NULL OR jp."applicationDeadline" > ?',
+    );
+    expect(deadline).toBeGreaterThan(-1);
+    expect(deadline).toBeLessThan(limitAt);
+    // Open through the whole deadline day (lib/jobs/deadline.ts): the cutoff is a day back.
+    const cutoff = params.find((p): p is Date => p instanceof Date)!;
+    expect((now - cutoff.getTime()) / 3_600_000).toBeCloseTo(24, 1);
+
+    const applied = sql.indexOf(
+      'NOT EXISTS ( SELECT 1 FROM job_applications ja WHERE ja."jobPostId" = jp.id AND ja."jobSeekerId" = ?::uuid )',
+    );
+    expect(applied).toBeGreaterThan(-1);
+    expect(applied).toBeLessThan(limitAt);
+    expect(params.filter((p) => p === 'seeker1')).toHaveLength(2);
+
+    const company = sql.indexOf(
+      'EXISTS ( SELECT 1 FROM users u WHERE u.id = jp."companyId" AND u."deletedAt" IS NULL )',
+    );
+    expect(company).toBeGreaterThan(-1);
+    expect(company).toBeLessThan(limitAt);
+  });
+
   it('silently drops a ranked id that no longer resolves to a live job', async () => {
     m.queryRaw.mockResolvedValue([{ id: 'job-gone', similarity: 0.75 }]);
     m.findMany.mockResolvedValue([]);

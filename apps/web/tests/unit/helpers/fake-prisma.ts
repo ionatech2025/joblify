@@ -9,7 +9,7 @@ type Where = Record<string, unknown>;
 type Direction = 'asc' | 'desc';
 type OrderBy = Record<string, Direction | { sort: Direction; nulls?: 'first' | 'last' }>;
 
-const SCALAR_OPS = new Set(['equals', 'contains', 'mode', 'gt', 'gte', 'lt', 'lte']);
+const SCALAR_OPS = new Set(['equals', 'contains', 'mode', 'gt', 'gte', 'lt', 'lte', 'in', 'notIn']);
 
 const plain = (v: unknown) => (v instanceof Date ? v.getTime() : v) as number | string;
 
@@ -31,6 +31,10 @@ function compareScalar(value: unknown, op: string, arg: unknown, insensitive: bo
       return x < a;
     case 'lte':
       return x <= a;
+    case 'in':
+      return (arg as unknown[]).map(plain).includes(x);
+    case 'notIn':
+      return !(arg as unknown[]).map(plain).includes(x);
     default:
       throw new Error(`fake-prisma: unsupported operator ${op}`);
   }
@@ -86,5 +90,11 @@ export function fakeModel<T extends Row>(rows: T[]) {
       return sorted.slice(skip, take == null ? undefined : skip + take);
     },
     count: async (args: { where?: Where } = {}): Promise<number> => select(args.where).length,
+    // Writes land on the rows handed in, so a test reads the end state from them.
+    updateManyAndReturn: async (args: { where?: Where; data: Partial<T> }): Promise<T[]> => {
+      const hit = select(args.where);
+      for (const row of hit) Object.assign(row, args.data);
+      return hit;
+    },
   };
 }

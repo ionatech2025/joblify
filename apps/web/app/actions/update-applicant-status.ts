@@ -19,12 +19,19 @@ import {
 } from '@/lib/applications/transitions';
 import { APPLICATION_STATUS_LABEL } from '@/lib/ui/status';
 import { type ActionResult, fail, succeed } from '@/lib/action-result';
+import { lockVerified, NotVerified } from '@/lib/companies/verified';
 
 class StatusMovedError extends Error {}
 
+const STATUS_MOVED =
+  'This application changed before your update was saved, so nothing was changed. The board now shows its current status.';
+
+// `seenStatus` is the stage on the recruiter's board, which can be stale: a
+// colleague may have rejected the candidate since it loaded.
 export async function updateApplicantStatus(
   applicationId: string,
   status: ApplicationStatus,
+  seenStatus: ApplicationStatus,
 ): Promise<ActionResult> {
   const user = await requireRole('COMPANY');
 
@@ -40,8 +47,15 @@ export async function updateApplicantStatus(
   if (application.jobSeeker.deletedAt) {
     return fail('This candidate deleted their account, so their application can no longer change.');
   }
+  if (application.jobPost.deletedAt) {
+    return fail('This job was deleted, so its applications can no longer change.');
+  }
 
   const previousStatus = application.status;
+  if (previousStatus !== seenStatus) {
+    updateTag(tags.jobApplicants(application.jobPostId));
+    return fail(STATUS_MOVED);
+  }
   if (previousStatus === status) return succeed();
 
   // Expected failure → RETURNED (a thrown message is redacted in production).
@@ -63,8 +77,16 @@ export async function updateApplicantStatus(
         after: () => ({ status }),
       },
       async (tx) => {
+        // A revoked company keeps its archived pipelines for an appeal, but
+        // must not reach the candidates in them.
+        await lockVerified(tx, user.id);
         const { count } = await tx.jobApplication.updateMany({
-          where: { id: applicationId, status: previousStatus, jobSeeker: { deletedAt: null } },
+          where: {
+            id: applicationId,
+            status: previousStatus,
+            jobSeeker: { deletedAt: null },
+            jobPost: { deletedAt: null },
+          },
           data: { status },
         });
         if (count === 0) throw new StatusMovedError();
@@ -128,11 +150,12 @@ export async function updateApplicantStatus(
       },
     );
   } catch (err) {
+    if (err instanceof NotVerified) {
+      return fail('Your company is no longer verified, so you cannot move applicants.');
+    }
     if (!(err instanceof StatusMovedError)) throw err;
     updateTag(tags.jobApplicants(application.jobPostId));
-    return fail(
-      'This application changed before your update was saved, so nothing was changed. The board now shows its current status.',
-    );
+    return fail(STATUS_MOVED);
   }
 
   updateTag(tags.userApplications(application.jobSeekerId));

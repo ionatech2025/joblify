@@ -55,9 +55,15 @@ type RowPatch = Pick<Row, 'id'> & Partial<Row>;
 export function ApplicantsBoard({
   applications,
   showClosed,
+  readOnly = false,
+  hiddenClosed = 0,
 }: {
   applications: Row[];
   showClosed: boolean;
+  /** A deleted or archived job: its applicants can be read, not moved or annotated. */
+  readOnly?: boolean;
+  /** Closed applications left off the board while closed stages are hidden. */
+  hiddenClosed?: number;
 }) {
   const [rows, patchRow] = useOptimistic(applications, (current, patch: RowPatch) =>
     current.map((r) => (r.id === patch.id ? { ...r, ...patch } : r)),
@@ -74,7 +80,7 @@ export function ApplicantsBoard({
     document.querySelector<HTMLElement>(`[data-stage-control="${id}"]`)?.focus();
   });
 
-  function changeStatus(id: string, status: ApplicationStatus) {
+  function changeStatus(id: string, status: ApplicationStatus, seen: ApplicationStatus) {
     const order = stages.flatMap((s) =>
       s.status === 'WITHDRAWN' ? [] : rows.filter((r) => r.status === s.status),
     );
@@ -88,7 +94,7 @@ export function ApplicantsBoard({
       try {
         // Returns { ok:false } for an expected refusal (e.g. the candidate
         // withdrew); unwrap() routes it to the same handler as a thrown fault.
-        unwrap(await updateApplicantStatus(id, status));
+        unwrap(await updateApplicantStatus(id, status, seen));
         toast.success(
           `Moved to ${applicationStatusLabel(status)}`,
           'The applicant has been notified.',
@@ -102,7 +108,13 @@ export function ApplicantsBoard({
   }
 
   if (rows.length === 0)
-    return (
+    return hiddenClosed > 0 ? (
+      <EmptyState
+        icon={<Users />}
+        title="No open applicants"
+        description={`${hiddenClosed} closed applicant${hiddenClosed === 1 ? ' is' : 's are'} hidden. Choose Show closed stages under Stages to see them.`}
+      />
+    ) : (
       <EmptyState
         icon={<Users />}
         title="No applicants yet"
@@ -162,6 +174,7 @@ export function ApplicantsBoard({
                   notesHintId={notesHintId}
                   onStatus={changeStatus}
                   onPatch={patchRow}
+                  readOnly={readOnly}
                 />
               ))}
             </KanbanColumn>
@@ -177,11 +190,13 @@ function ApplicantCard({
   notesHintId,
   onStatus,
   onPatch,
+  readOnly,
 }: {
   row: Row;
   notesHintId: string;
-  onStatus: (id: string, s: ApplicationStatus) => void;
+  onStatus: (id: string, s: ApplicationStatus, seen: ApplicationStatus) => void;
   onPatch: (patch: RowPatch) => void;
+  readOnly: boolean;
 }) {
   const [openCover, setOpenCover] = useState(false);
   const serverNotes = row.recruiterNotes ?? '';
@@ -260,14 +275,17 @@ function ApplicantCard({
         </p>
       )}
 
-      <StageStepper
-        id={row.id}
-        current={row.status}
-        name={name}
-        onSelect={(status) => onStatus(row.id, status)}
-      />
+      {readOnly ? null : (
+        <StageStepper
+          id={row.id}
+          current={row.status}
+          name={name}
+          onSelect={(status) => onStatus(row.id, status, row.status)}
+        />
+      )}
 
       <Textarea
+        readOnly={readOnly}
         value={notes}
         onChange={(e) => {
           setNotes(e.target.value);
@@ -316,11 +334,15 @@ function StageStepper({
 
   function pick(status: ApplicationStatus) {
     if (status === current) return;
+    const question =
+      status === 'REJECTED'
+        ? `Reject ${name}? They'll be emailed that they weren't selected.`
+        : status === 'OFFER_EXTENDED' || status === 'HIRED'
+          ? `Move ${name} to ${applicationStatusLabel(status)}? They'll be emailed that their application is now ${applicationStatusLabel(status)}.`
+          : null;
     if (
-      status === 'REJECTED' &&
-      !window.confirm(
-        `Reject ${name}? They'll be emailed that they weren't selected. You can move them back later, but the email can't be unsent.`,
-      )
+      question &&
+      !window.confirm(`${question} You can move them back later, but the email can't be unsent.`)
     ) {
       return;
     }

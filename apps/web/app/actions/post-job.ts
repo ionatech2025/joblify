@@ -4,7 +4,6 @@ import { headers } from 'next/headers';
 import { updateTag } from 'next/cache';
 import { after } from 'next/server';
 import type { z } from 'zod';
-import type { Prisma } from '@prisma/client';
 import { generateObject } from 'ai';
 import * as Sentry from '@sentry/nextjs';
 import { requireRole, assertPlan, AuthError } from '@/lib/auth';
@@ -22,6 +21,8 @@ import { embedJobPost } from '@/workflows/match-score.workflow';
 import { PostJobFormSchema } from '../company/jobs/job-form-schema';
 import { type ActionResult, fail, succeed } from '@/lib/action-result';
 import { applicationsClosed } from '@/lib/jobs/deadline';
+import { lockVerified, NotVerified } from '@/lib/companies/verified';
+import { closeOpenApplications } from '@/lib/applications/close-open';
 
 function slugify(title: string): string {
   return title
@@ -51,21 +52,6 @@ async function verificationBlock(userId: string): Promise<string | null> {
   if (!profile) return 'Finish setting up your company profile before posting jobs.';
   if (profile.verificationStatus !== 'VERIFIED') return NOT_VERIFIED;
   return null;
-}
-
-class NotVerified extends Error {}
-
-// verificationBlock reads before the write, so a revocation can commit in
-// between. The share lock makes this transaction wait for a revocation that
-// already holds the row (and then read REJECTED), or makes the revocation
-// wait for this write, after which it archives the job with the rest.
-async function lockVerified(tx: Prisma.TransactionClient, userId: string): Promise<void> {
-  const rows = await tx.$queryRaw<{ verificationStatus: string }[]>`
-    SELECT "verificationStatus"::text AS "verificationStatus"
-      FROM company_profiles
-     WHERE "userId" = ${userId}::uuid
-       FOR SHARE`;
-  if (rows[0]?.verificationStatus !== 'VERIFIED') throw new NotVerified();
 }
 
 const unlessRevoked = (err: unknown) => {
@@ -454,13 +440,16 @@ export async function archiveJob(
   const ip = clientIp(h);
   const ua = h.get('user-agent') ?? null;
 
-  await withAudit(
+  const closed = await withAudit(
     { actorId: user.id, ip, ua },
     {
       action: 'JOB_DELETED',
       entity: 'job_post',
       entityId: jobId,
-      after: () => ({ status: 'ARCHIVED' }),
+      after: (rows: { id: string }[]) => ({
+        status: 'ARCHIVED',
+        closedApplicationIds: rows.map((r) => r.id),
+      }),
     },
     async (tx) => {
       await tx.jobPost.update({
@@ -469,18 +458,20 @@ export async function archiveJob(
       });
 
       // JOB_UC_11.1: Deleting a job post notifies applicants of the closure (Test 87)
-      for (const app of apps) {
-        await tx.notification.create({
-          data: {
-            userId: app.jobSeekerId,
-            kind: 'SYSTEM',
-            payload: {
-              jobId: existing.id,
-              message: `The job post "${existing.title}" has been closed and archived.`,
-            },
+      const rows = await closeOpenApplications(tx, jobId);
+      await tx.notification.createMany({
+        data: rows.map((app) => ({
+          userId: app.jobSeekerId,
+          kind: 'APPLICATION_STATUS_CHANGED' as const,
+          payload: {
+            applicationId: app.id,
+            jobTitle: existing.title,
+            status: 'REJECTED',
+            message: `The company deleted the job post "${existing.title}", so your application was closed.`,
           },
-        });
-      }
+        })),
+      });
+      return rows;
     },
   );
 
@@ -496,8 +487,10 @@ export async function archiveJob(
   updateTag(tags.job(jobId));
   updateTag(tags.jobs());
   updateTag(tags.company(user.id));
-  for (const app of apps) {
+  updateTag(tags.jobApplicants(jobId));
+  for (const app of closed) {
     updateTag(tags.notifications(app.jobSeekerId));
+    updateTag(tags.userApplications(app.jobSeekerId));
   }
 
   logger.info({ jobId, companyId: user.id }, 'job archived');
