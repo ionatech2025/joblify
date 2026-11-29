@@ -1,5 +1,6 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import type * as AuthModule from '@/lib/auth';
+import { fakeModel } from './helpers/fake-prisma';
 
 // Money path (supply side): company posts/edits a job — auth → zod → audit'd
 // write → best-effort AI skill extraction + Algolia index → cache invalidation.
@@ -22,6 +23,8 @@ const m = vi.hoisted(() => {
     jobCreate: vi.fn(),
     jobUpdate: vi.fn(),
     queryRaw: vi.fn(),
+    appUpdateManyAndReturn: vi.fn(),
+    txNotifCreateMany: vi.fn(),
     jobFindFirst: vi.fn(),
     skillFindMany: vi.fn(),
     jpsDeleteMany: vi.fn(),
@@ -66,7 +69,12 @@ vi.mock('@/lib/db', () => ({
 }));
 vi.mock('@/lib/audit', () => ({
   withAudit: (_ctx: unknown, _meta: unknown, fn: (tx: unknown) => unknown) =>
-    fn({ jobPost: { create: m.jobCreate, update: m.jobUpdate }, $queryRaw: m.queryRaw }),
+    fn({
+      jobPost: { create: m.jobCreate, update: m.jobUpdate },
+      jobApplication: { updateManyAndReturn: m.appUpdateManyAndReturn },
+      notification: { createMany: m.txNotifCreateMany },
+      $queryRaw: m.queryRaw,
+    }),
 }));
 vi.mock('ai', () => ({ generateObject: m.generateObject }));
 vi.mock('@/lib/ai/gateway', () => ({
@@ -128,6 +136,8 @@ beforeEach(() => {
     companyName: 'Acme',
   });
   m.queryRaw.mockResolvedValue([{ verificationStatus: 'VERIFIED' }]);
+  m.appUpdateManyAndReturn.mockResolvedValue([]);
+  m.txNotifCreateMany.mockResolvedValue({ count: 0 });
   m.seekersFindMany.mockResolvedValue([]);
   m.notifCreateMany.mockResolvedValue({ count: 0 });
   m.jobFindFirst.mockResolvedValue(null); // no duplicate title by default
@@ -582,6 +592,34 @@ describe('archiveJob', () => {
     const data = m.jobUpdate.mock.calls[0]![0].data;
     expect(data.status).toBe('ARCHIVED');
     expect(data.deletedAt).toBeInstanceOf(Date);
+  });
+
+  it("closes the deleted job's open applications and tells those candidates why", async () => {
+    const applications = [
+      { id: 'a1', jobPostId: JOB_ID, jobSeekerId: 'offer', status: 'OFFER_EXTENDED' },
+      { id: 'a2', jobPostId: JOB_ID, jobSeekerId: 'hired', status: 'HIRED' },
+      { id: 'a3', jobPostId: JOB_ID, jobSeekerId: 'new', status: 'SUBMITTED' },
+      { id: 'a4', jobPostId: JOB_ID, jobSeekerId: 'left', status: 'WITHDRAWN' },
+    ];
+    m.appUpdateManyAndReturn.mockImplementation(fakeModel(applications).updateManyAndReturn);
+    m.jobFindFirst.mockResolvedValue({ id: JOB_ID, title: 'Rust Engineer', applications });
+
+    expect(await archiveJob(JOB_ID, { force: true })).toEqual({ ok: true, data: undefined });
+
+    expect(applications.map((a) => a.status)).toEqual([
+      'REJECTED',
+      'HIRED',
+      'REJECTED',
+      'WITHDRAWN',
+    ]);
+    const notices = m.txNotifCreateMany.mock.calls.flatMap((c) => c[0].data);
+    expect(notices.map((n: { userId: string }) => n.userId)).toEqual(['offer', 'new']);
+    expect(notices[0]).toMatchObject({
+      kind: 'APPLICATION_STATUS_CHANGED',
+      payload: { status: 'REJECTED', jobTitle: 'Rust Engineer' },
+    });
+    expect(notices[0].payload.message).toMatch(/deleted.*Rust Engineer.*application was closed/);
+    expect(m.updateTag).toHaveBeenCalledWith('user:offer:applications');
   });
 
   it('de-indexes from Algolia via after(), never a floating promise', async () => {
