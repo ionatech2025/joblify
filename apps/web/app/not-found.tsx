@@ -1,6 +1,9 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AmbientCanvas } from '@/app/components/ui/ambient';
 import { buttonClasses } from '@/app/components/ui/button';
+
+export const metadata: Metadata = { title: 'Page not found' };
 
 export default function NotFound() {
   return (
