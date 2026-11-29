@@ -400,7 +400,7 @@ describe('resolveJobReport', () => {
       },
     });
     expect(m.jobUpdateMany).toHaveBeenCalledWith({
-      where: { id: { in: ['job2'] } },
+      where: { companyId: 'company1', status: 'PUBLISHED', deletedAt: null },
       data: { status: 'ARCHIVED' },
     });
     const warned = m.notifCreateMany.mock.calls.flatMap(([{ data }]) =>
@@ -557,7 +557,7 @@ describe('revokeCompanyVerification', () => {
       deletedAt: null,
     });
     expect(m.jobUpdateMany).toHaveBeenCalledWith({
-      where: { id: { in: ['job1', 'job2'] } },
+      where: { companyId: 'company1', status: 'PUBLISHED', deletedAt: null },
       data: { status: 'ARCHIVED' },
     });
     expect(m.updateTag).toHaveBeenCalledWith('jobs');

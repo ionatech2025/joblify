@@ -21,6 +21,7 @@ const m = vi.hoisted(() => {
     skillRetryLimit: vi.fn(),
     jobCreate: vi.fn(),
     jobUpdate: vi.fn(),
+    queryRaw: vi.fn(),
     jobFindFirst: vi.fn(),
     skillFindMany: vi.fn(),
     jpsDeleteMany: vi.fn(),
@@ -65,7 +66,7 @@ vi.mock('@/lib/db', () => ({
 }));
 vi.mock('@/lib/audit', () => ({
   withAudit: (_ctx: unknown, _meta: unknown, fn: (tx: unknown) => unknown) =>
-    fn({ jobPost: { create: m.jobCreate, update: m.jobUpdate } }),
+    fn({ jobPost: { create: m.jobCreate, update: m.jobUpdate }, $queryRaw: m.queryRaw }),
 }));
 vi.mock('ai', () => ({ generateObject: m.generateObject }));
 vi.mock('@/lib/ai/gateway', () => ({
@@ -126,6 +127,7 @@ beforeEach(() => {
     verificationStatus: 'VERIFIED',
     companyName: 'Acme',
   });
+  m.queryRaw.mockResolvedValue([{ verificationStatus: 'VERIFIED' }]);
   m.seekersFindMany.mockResolvedValue([]);
   m.notifCreateMany.mockResolvedValue({ count: 0 });
   m.jobFindFirst.mockResolvedValue(null); // no duplicate title by default
@@ -183,6 +185,19 @@ describe('postJob', () => {
     expect(data.status).toBe('PUBLISHED');
     expect(data.publishedAt).toBeInstanceOf(Date);
     expect(data.slug).toMatch(/^senior-rust-engineer-[a-z0-9]{6}$/);
+  });
+
+  // An admin revokes the company between the verification check and the
+  // write. The revocation archives what is published when it runs, so a job
+  // inserted after it would stay live from a company that is no longer verified.
+  it('publishes nothing when the company is revoked between the check and the write', async () => {
+    m.queryRaw.mockResolvedValue([{ verificationStatus: 'REJECTED' }]);
+    expect(await postJob(input())).toMatchObject({
+      ok: false,
+      error: 'Only verified companies can create job posts.',
+    });
+    expect(m.jobCreate).not.toHaveBeenCalled();
+    expect(m.afterCallbacks).toHaveLength(0);
   });
 
   it("accepts today's date as the deadline, since applications stay open all that day", async () => {
@@ -306,6 +321,19 @@ describe('updateJob', () => {
       .mockResolvedValueOnce(null);
     await updateJob(JOB_ID, input({ publish: true }));
     expect(m.jobUpdate.mock.calls[0]![0].data.publishedAt).toBeInstanceOf(Date);
+  });
+
+  it('republishes nothing when the company is revoked between the check and the write', async () => {
+    m.jobFindFirst
+      .mockResolvedValueOnce({ id: JOB_ID, publishedAt: null })
+      .mockResolvedValueOnce(null);
+    m.queryRaw.mockResolvedValue([{ verificationStatus: 'REJECTED' }]);
+    expect(await updateJob(JOB_ID, input({ publish: true }))).toMatchObject({
+      ok: false,
+      error: 'Only verified companies can create job posts.',
+    });
+    expect(m.jobUpdate).not.toHaveBeenCalled();
+    expect(m.afterCallbacks).toHaveLength(0);
   });
 
   it('reindexes and invalidates the JD, list, and company caches', async () => {
