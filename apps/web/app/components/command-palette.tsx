@@ -22,8 +22,9 @@ import {
   UserRound,
   Users,
 } from 'lucide-react';
+import { useAuthHint } from '@/lib/stores/auth-hint';
 import { useUiStore } from '@/lib/stores/ui';
-import { COMMANDS, filterCommands, withSectionHeaders, type Command } from '@/lib/ui/commands';
+import { commandsFor, filterCommands, groupBySection, type Command } from '@/lib/ui/commands';
 import { applyTheme } from '@/lib/ui/theme';
 import { EmptyState } from './ui/empty-state';
 import { Kbd, KbdHint } from './ui/kbd';
@@ -80,13 +81,14 @@ function PaletteDialog() {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const restoreFocusTo = useRef<Element | null>(null);
   const baseId = useId();
 
-  const results = useMemo(() => filterCommands(COMMANDS, query), [query]);
-  const rows = useMemo(() => withSectionHeaders(results), [results]);
+  const role = useAuthHint((s) => s.role);
+  const results = useMemo(() => filterCommands(commandsFor(role), query), [role, query]);
+  const groups = useMemo(() => groupBySection(results), [results]);
 
   useEffect(() => {
     restoreFocusTo.current = document.activeElement;
@@ -196,8 +198,8 @@ function PaletteDialog() {
             placeholder="Search pages and actions…"
             aria-label="Search pages and actions"
             role="combobox"
-            aria-expanded
-            aria-controls={`${baseId}-list`}
+            aria-expanded={results.length > 0}
+            aria-controls={results.length > 0 ? `${baseId}-list` : undefined}
             aria-activedescendant={results[active] ? `${baseId}-${results[active].id}` : undefined}
             autoComplete="off"
             className="text-fg placeholder:text-fg-subtle w-full bg-transparent py-3.5 text-sm outline-none max-sm:text-base pointer-coarse:text-base"
@@ -205,8 +207,8 @@ function PaletteDialog() {
           <Kbd className="hidden sm:inline-flex">esc</Kbd>
         </div>
 
-        <div className="max-h-[min(24rem,50vh)] overflow-y-auto p-2">
-          {results.length === 0 ? (
+        {results.length === 0 ? (
+          <div className="p-2">
             <EmptyState
               size="sm"
               icon={<Search />}
@@ -214,39 +216,46 @@ function PaletteDialog() {
               description={`Nothing matches “${query.trim()}”. Try a shorter search.`}
               className="border-0 bg-transparent"
             />
-          ) : (
-            <ul
-              ref={listRef}
-              id={`${baseId}-list`}
-              role="listbox"
-              aria-label="Results"
-              className="m-0 list-none p-0"
-            >
-              {rows.map(({ command, header }, i) => {
-                const Icon = ICONS[command.icon] ?? Search;
-                return (
-                  <li key={command.id} className="contents">
-                    {header ? <p className="caption m-0 px-2 pt-3 pb-1.5">{header}</p> : null}
+          </div>
+        ) : (
+          // The listbox is the scroller itself: as the combobox's popup it is
+          // exempt from needing a tab stop, which a wrapper div was not.
+          <div
+            ref={listRef}
+            id={`${baseId}-list`}
+            role="listbox"
+            aria-label="Results"
+            className="max-h-[min(24rem,50vh)] overflow-y-auto p-2"
+          >
+            {groups.map(({ section, rows }, g) => (
+              <div key={section} role="group" aria-labelledby={`${baseId}-group-${g}`}>
+                <div id={`${baseId}-group-${g}`} className="caption px-2 pt-3 pb-1.5">
+                  {section}
+                </div>
+                {rows.map(({ command, index }) => {
+                  const Icon = ICONS[command.icon] ?? Search;
+                  return (
                     <div
+                      key={command.id}
                       id={`${baseId}-${command.id}`}
-                      data-index={i}
+                      data-index={index}
                       role="option"
-                      aria-selected={i === active}
+                      aria-selected={index === active}
                       onClick={() => run(command)}
-                      onMouseMove={() => setActive(i)}
+                      onMouseMove={() => setActive(index)}
                       className={`flex cursor-pointer items-center gap-3 rounded-[0.625rem] px-2.5 py-2 text-sm ${
-                        i === active ? 'bg-surface-sunken text-fg' : 'text-fg-muted'
+                        index === active ? 'bg-surface-sunken text-fg' : 'text-fg-muted'
                       }`}
                     >
                       <Icon aria-hidden className="size-4 shrink-0" />
                       <span className="truncate">{command.label}</span>
                     </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="border-border bg-surface-sunken flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t px-4 py-2.5">
           <KbdHint keys={['↑', '↓']}>navigate</KbdHint>

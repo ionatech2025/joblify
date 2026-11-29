@@ -1,3 +1,4 @@
+import type { UserType } from '@prisma/client';
 import type { Theme } from '@/lib/stores/ui';
 
 /**
@@ -24,9 +25,7 @@ export type Command = {
   theme?: Theme;
 };
 
-// The catalogue intentionally spans both roles: the route guards already
-// redirect anyone who picks a surface they can't reach, and filtering by role
-// would need a session fetch on every page just to build a menu.
+// The catalogue spans both roles; commandsFor() narrows it to the visitor's.
 export const COMMANDS: Command[] = [
   {
     id: 'jobs',
@@ -244,15 +243,34 @@ export function filterCommands(commands: Command[], query: string): Command[] {
   );
 }
 
-/**
- * Section header for each row, or null when the row continues the previous
- * section. Derived rather than tracked with a mutable cursor during render.
- */
-export function withSectionHeaders(
-  commands: Command[],
-): { command: Command; header: CommandSection | null }[] {
-  return commands.map((command, i) => ({
-    command,
-    header: commands[i - 1]?.section === command.section ? null : command.section,
-  }));
+// A section that belongs to one role. Offering every role's pages sent a
+// jobseeker who picked "Post a job" into employer setup.
+const SECTION_ROLE: Partial<Record<CommandSection, UserType>> = {
+  Jobseeker: 'JOB_SEEKER',
+  Company: 'COMPANY',
+};
+
+/** The catalogue for this visitor: their own role's section, and neither when signed out. */
+export function commandsFor(role: UserType | null | undefined): Command[] {
+  return COMMANDS.filter((c) => {
+    const only = SECTION_ROLE[c.section];
+    return !only || only === role;
+  });
+}
+
+export type CommandGroup = {
+  section: CommandSection;
+  /** `index` is the row's position in the flat list the arrow keys walk. */
+  rows: { command: Command; index: number }[];
+};
+
+/** Runs of adjacent commands that share a section, in order. */
+export function groupBySection(commands: Command[]): CommandGroup[] {
+  const groups: CommandGroup[] = [];
+  commands.forEach((command, index) => {
+    const last = groups.at(-1);
+    if (last?.section === command.section) last.rows.push({ command, index });
+    else groups.push({ section: command.section, rows: [{ command, index }] });
+  });
+  return groups;
 }

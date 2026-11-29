@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import { cn } from '@/lib/cn';
 import { useUiStore, persistedUiState } from '@/lib/stores/ui';
 import { resolvesDark } from '@/lib/ui/theme';
-import { COMMANDS, filterCommands, withSectionHeaders, type Command } from '@/lib/ui/commands';
+import { COMMANDS, filterCommands, groupBySection, type Command } from '@/lib/ui/commands';
 import {
   applicationStatusLabel,
   applicationStatusTone,
@@ -112,12 +112,18 @@ describe('command palette', () => {
     expect(filterCommands(subject, 'zzzzz-no-such-command')).toEqual([]);
   });
 
-  it('heads the first row of each section and no others', () => {
-    const rows = withSectionHeaders(subject);
-    expect(rows.map((r) => r.header)).toEqual(['Go to', 'Jobseeker', 'Company']);
+  it('groups adjacent rows by section and keeps each row’s place in the list', () => {
+    const groups = groupBySection(subject);
+    expect(groups.map((g) => g.section)).toEqual(['Go to', 'Jobseeker', 'Company']);
 
-    const grouped = withSectionHeaders([subject[0]!, { ...subject[0]!, id: 'a2' }]);
-    expect(grouped.map((r) => r.header)).toEqual(['Go to', null]);
+    const grouped = groupBySection([subject[0]!, { ...subject[0]!, id: 'a2' }, subject[1]!]);
+    expect(grouped.map((g) => g.rows.map((r) => [r.command.id, r.index]))).toEqual([
+      [
+        ['a', 0],
+        ['a2', 1],
+      ],
+      [['b', 2]],
+    ]);
   });
 
   it('gives every catalogue entry a unique id and an action', () => {

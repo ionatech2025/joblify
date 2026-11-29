@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import type { UserType } from '@prisma/client';
 import { getQueryClient } from '@/lib/query/client';
 import { useAuthHint } from '@/lib/stores/auth-hint';
 import { followDraftWipesFromOtherTabs, reconcileDraftOwner } from '@/lib/stores/clear-drafts';
@@ -20,21 +21,27 @@ import { followDraftWipesFromOtherTabs, reconcileDraftOwner } from '@/lib/stores
 // It is re-rendered with a new `userId` whenever the server components above it
 // are (router.refresh() after sign-in / sign-out, a full load), which is
 // exactly when the identity can have changed.
-export function AuthHint({ userId }: { userId: string | null }) {
+export function AuthHint({
+  userId,
+  role = null,
+}: {
+  userId: string | null;
+  role?: UserType | null;
+}) {
   const setUserId = useAuthHint((s) => s.setUserId);
 
   useEffect(() => {
     // Read from the store, not a ref, so a remount still sees who came before.
     const previous = useAuthHint.getState().userId;
     if (typeof previous === 'string' && previous !== userId) getQueryClient().clear();
-    setUserId(userId);
+    setUserId(userId, role);
     if (!userId) return;
     try {
       reconcileDraftOwner(userId);
     } catch {
       // localStorage can throw in some privacy modes; drafts are best-effort.
     }
-  }, [userId, setUserId]);
+  }, [userId, role, setUserId]);
 
   useEffect(() => followDraftWipesFromOtherTabs(), []);
 
