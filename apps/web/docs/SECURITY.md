@@ -81,6 +81,7 @@ instance, and a limiter fault still never 500s a route.
 | `applyLimit`          | 20 / day    | userId     |
 | `postJobLimit`        | 10 / day    | userId     |
 | `inviteLimit`         | 30 / day    | userId     |
+| `shareJobLimit`       | 30 / day    | userId     |
 | `chatMessageLimit`    | 60 / 10 min | userId     |
 | `bioCoachLimit`       | 30 / hour   | userId     |
 | `uploadSignLimit`     | 40 / hour   | userId     |
@@ -183,6 +184,21 @@ report on it; _dismiss_ closes just that report. Both write only while the repor
 second admin or a stale tab gets "resolved since you loaded the queue" instead of archiving, notifying
 and auditing twice. Company verification gates who can post; reports are the control for a verified
 account that goes bad.
+
+Chat is the usual channel for a job scam, so its rules limit what a bad actor in a room can do
+(`app/actions/chat.ts`):
+
+- A job chat is one room for the company and every shortlisted candidate. Only the area's company
+  may send `MATERIAL` or `INTERVIEW_DETAILS`, and its messages carry an "Employer · <company>"
+  marker, so a candidate cannot pose as the employer. Candidates see each other only as
+  "Candidate" (`toChatMessages` applies one rule to the page and the poll).
+- Nobody can post in the chat of a job whose `deletedAt` is set. Removing a job through a report
+  closes its chat at once, and the candidate's page warns them.
+- A candidate can leave any chat (`leaveChat`, own seat only, audited as
+  `CHAT_PARTICIPANT_REMOVED`). A company can seat a virtual intern only if the intern subscribes to
+  it as one.
+- Company outreach is bounded: a re-invite waits 30 days after a decline, and a job share
+  (`shareJobLimit`) reaches only a public profile or a subscriber, once per job.
 
 Company verification (`verifyCompany`) decides only a `PENDING` profile whose `updatedAt` still
 matches the version the admin's queue showed. Every write bumps it, so a stale admin tab cannot flip a
