@@ -17,6 +17,16 @@ export function openDeadlineWhere(now = new Date()) {
   };
 }
 
+/** Prisma `where` fragment: applications closed after `since`, up to `now`. */
+export function closedSinceWhere(since: Date, now = new Date()) {
+  return {
+    applicationDeadline: {
+      gt: new Date(since.getTime() - DAY_MS),
+      lte: new Date(now.getTime() - DAY_MS),
+    },
+  };
+}
+
 const deadlineFormat = new Intl.DateTimeFormat('en-US', {
   year: 'numeric',
   month: 'long',

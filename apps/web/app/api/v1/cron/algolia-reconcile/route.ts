@@ -3,6 +3,7 @@ import * as Sentry from '@sentry/nextjs';
 import { db } from '@/lib/db';
 import { requireCronAuth } from '@/lib/cron-auth';
 import { reindexJob, drainIndexOutbox } from '@/lib/search/index-job';
+import { closedSinceWhere } from '@/lib/jobs/deadline';
 import { runResumeParse } from '@/workflows/resume-parse.workflow';
 import { embedJobPost, runMatchScore } from '@/workflows/match-score.workflow';
 import { MODELS } from '@/lib/ai/gateway';
@@ -63,7 +64,12 @@ export async function GET(req: Request) {
   const since = new Date(Date.now() - windowMinutes * 60_000);
 
   const recent = await db.jobPost.findMany({
-    where: all ? { status: 'PUBLISHED', deletedAt: null } : { updatedAt: { gte: since } },
+    // A job that closes on its deadline changes no row, so updatedAt alone
+    // left it searchable on Algolia until someone edited it. Re-syncing it
+    // removes it from the index (syncJobToAlgolia drops closed jobs).
+    where: all
+      ? { status: 'PUBLISHED', deletedAt: null }
+      : { OR: [{ updatedAt: { gte: since } }, closedSinceWhere(since)] },
     select: { id: true },
     take: 1000,
   });
