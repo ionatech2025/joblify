@@ -51,3 +51,10 @@ export function ClerkSlot({
     </>
   );
 }
+
+/** Rendered where Clerk fails to load, to tell the slots it will not be ready. */
+export function ClerkLoadFailed() {
+  const setFailed = useClerkSlots((s) => s.setFailed);
+  useEffect(() => setFailed(), [setFailed]);
+  return null;
+}

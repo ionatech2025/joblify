@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { UserType } from '@prisma/client';
 
 // What the server knows about the visitor, for the few client components that
 // need it but must not load Clerk's browser SDK to find out.
@@ -11,10 +12,13 @@ import { create } from 'zustand';
 type AuthHintState = {
   /** `undefined` until the server's answer has arrived; `null` when signed out. */
   userId: string | null | undefined;
-  setUserId: (userId: string | null) => void;
+  /** The account's role, for the command palette; null when signed out. */
+  role: UserType | null | undefined;
+  setUserId: (userId: string | null, role?: UserType | null) => void;
 };
 
 export const useAuthHint = create<AuthHintState>()((set) => ({
   userId: undefined,
-  setUserId: (userId) => set({ userId }),
+  role: undefined,
+  setUserId: (userId, role = null) => set({ userId, role }),
 }));

@@ -1,8 +1,13 @@
 // Joblify service worker — conservative offline support for an installable PWA.
-// Bump CACHE to invalidate. API + cross-origin (Clerk, Algolia, analytics) are
-// never intercepted; hashed static assets are cache-first; navigations go to the
-// network with an offline fallback.
-const CACHE = 'joblify-v2';
+// API + cross-origin (Clerk, Algolia, analytics) are never intercepted; hashed
+// static assets are cache-first; navigations go to the network with an offline
+// fallback.
+//
+// One cache per deploy. sw-register.tsx registers this script as
+// /sw.js?v=<deploy>, so each deploy installs a new worker, and its activate
+// step deletes every other cache. Under one fixed name the hashed assets of
+// every past deploy stayed in the cache, which grew with each release.
+const CACHE = `joblify-${new URL(self.location.href).searchParams.get('v') ?? 'v2'}`;
 const OFFLINE_URL = '/offline';
 const PRECACHE = [OFFLINE_URL, '/icon-192.png', '/logo.png'];
 

@@ -113,6 +113,15 @@ Stores in `lib/stores/`. Decision rule: if the data lives on the server, it does
   `useUiStore((s) => s.pushToast)`.
 - `search.ts` — search filter draft. Committed search goes via TanStack Query keyed off the draft.
 - `apply-draft.ts` — multi-step apply form draft, keyed by jobId, persisted to localStorage, cleared on successful submit.
+- `edit-job-draft.ts` — job edit form drafts, keyed by jobId, so paging to another job keeps
+  the first one's edits. `editJobDraftStore(jobId)` hands one job's draft to `useFormDraft`.
+- `profile-draft.ts`, `work-history-draft.ts`, `post-job-draft.ts`, `employer-setup-draft.ts`,
+  `company-settings-draft.ts` — one draft each, through `useFormDraft`. Every `*-draft` store
+  is listed in `clear-drafts.ts`, which wipes them on sign-out and when another person signs in.
+- `auth-hint.ts` — the server's answer to who is signed in (`userId`) and their role, written
+  by `<AuthHint>` from the header. The command palette lists only that role's section.
+- `clerk-slots.ts` — the registry behind `<ClerkSlot>`: whether clerk-js is `ready`, or
+  `failed` (the auth pages then show a retry instead of the card's skeleton).
 
 Persistence: use `zustand/middleware`'s `persist` with `partialize` to commit only what should survive reload. Bump `version` when the slice shape changes.
 
@@ -148,9 +157,19 @@ For optimistic UI on form submit, use React's built-in `useOptimistic` paired wi
 **Draft persistence goes through `lib/use-form-draft.ts`. Do not hand-roll it.**
 
 ```tsx
-const clearDraft = useProfileDraftStore((s) => s.clear); // selector, always
-useFormDraft({ store: useProfileDraftStore, watch, reset, initial });
+const discardDraft = useFormDraft({ store: useProfileDraftStore, watch, reset, initial, version });
+// after a successful save, and on Discard:
+reset(values);
+discardDraft();
 ```
+
+Call the returned `discardDraft()` after `reset()`, not a bare `store.clear()`: `reset()`
+notifies `watch()`, and the debounced write it queues would put the draft straight back.
+
+Pass `version` (the save the form was loaded from) so a draft typed against an older save is
+dropped instead of restored over newer data. Use the row's `updatedAt` when only a save moves
+it (the profile). Otherwise use `savedValuesVersion(initial)`, a hash of the saved values: a
+job's `updatedAt` moves on every page view, and work history has no row-level save time.
 
 Four forms each had their own copy of this, and each copy had the same three
 problems: a selector-less `useXDraftStore()` subscribed the form to its own
@@ -185,6 +204,24 @@ present. `tests/unit/components.test.tsx` asserts the contract instead.
 `toLocaleDateString()`. Without an explicit locale that call resolves to the
 server's locale and UTC on the server and the viewer's on the client — a
 hydration mismatch in a client component, and a wrong date for everyone else.
+
+## Session expiry and fetch routes
+
+A route the browser calls with `fetch()` answers a signed-out caller with
+`401 { error: 'unauthenticated' }` via `currentUser()`, never `requireUser()` or
+`requireRole()`. Those redirect to `/sign-in`, and `fetch()` follows the redirect and hands
+the caller the sign-in page with a 200 (the data export once saved it as the person's
+export). The caller then tells the person to sign in again, as `export-button.tsx` does.
+
+## Offline and the service worker
+
+`public/sw.js` serves `/offline` when a navigation fails, and keeps hashed `/_next/static/`
+assets cache-first. It never caches pages or API responses. `components/sw-register.tsx`
+registers it as `/sw.js?v=<SW_VERSION>` (inlined by `next.config.ts` from the Vercel
+deployment id): each deploy installs a new worker, which names its cache after that version
+and deletes every other cache when it activates, so only one deploy's assets are kept.
+Registration runs at once when the page has already loaded, which is the usual case by the
+time React hydrates.
 
 ## Server Actions
 

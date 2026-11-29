@@ -1,8 +1,10 @@
 import { useApplyDraftStore } from './apply-draft';
 import { useCompanySettingsDraftStore } from './company-settings-draft';
+import { useEditJobDraftStore } from './edit-job-draft';
 import { useEmployerSetupDraftStore } from './employer-setup-draft';
 import { usePostJobDraftStore } from './post-job-draft';
 import { useProfileDraftStore } from './profile-draft';
+import { useWorkHistoryDraftStore } from './work-history-draft';
 
 /**
  * Wipe every persisted form draft — in memory AND in localStorage.
@@ -24,8 +26,11 @@ function clearDraftMemory(): void {
   usePostJobDraftStore.getState().clear();
   useEmployerSetupDraftStore.getState().clear();
   useCompanySettingsDraftStore.getState().clear();
+  useWorkHistoryDraftStore.getState().clear();
   const apply = useApplyDraftStore.getState();
   for (const jobId of Object.keys(apply.byJob)) apply.clear(jobId);
+  const editJob = useEditJobDraftStore.getState();
+  for (const jobId of Object.keys(editJob.byJob)) editJob.clear(jobId);
 }
 
 export function clearAllDrafts(storage: Storage = localStorage): void {

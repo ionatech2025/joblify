@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { preconnect } from 'react-dom';
 import { auth } from '@clerk/nextjs/server';
+import { currentUser } from '@/lib/auth';
 import { clerkFrontendOrigin } from '@/lib/clerk-origin';
 import { AuthHint } from './auth-hint';
 import { ClerkSlot } from './clerk-slot';
@@ -77,9 +78,14 @@ async function HeaderAuthState() {
   const origin = clerkFrontendOrigin();
   if (origin) preconnect(origin, { crossOrigin: 'anonymous' });
 
+  // For the command palette, which lists only this role's pages. The row is
+  // already read by every console page's gate (React cache() shares it); a
+  // failed read costs the palette its role sections, not the header.
+  const role = (await currentUser().catch(() => null))?.userType ?? null;
+
   return (
     <>
-      <AuthHint userId={userId} />
+      <AuthHint userId={userId} role={role} />
       <Link href="/dashboard" className={navLink}>
         Dashboard
       </Link>

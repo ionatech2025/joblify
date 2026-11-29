@@ -28,7 +28,10 @@ vi.mock('@clerk/nextjs', () => ({
   SignUp: () => null,
   UserButton: () => null,
 }));
-vi.mock('@clerk/clerk-react', () => ({ useAuth: () => ({ isLoaded: true }) }));
+vi.mock('@clerk/clerk-react', () => ({
+  useAuth: () => ({ isLoaded: true }),
+  ClerkFailed: () => null,
+}));
 vi.mock('@/app/components/clerk-provider', () => ({
   ClerkClientProvider: ({ children }: { children: unknown }) => children,
 }));

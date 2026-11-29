@@ -102,6 +102,12 @@ const cspReportOnly = reportUri
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Inlined into sw-register.tsx, which registers the service worker under it:
+  // a new value per deploy is what makes each deploy install a fresh worker and
+  // drop the previous deploy's cache (public/sw.js).
+  env: {
+    SW_VERSION: process.env.VERCEL_DEPLOYMENT_ID ?? process.env.VERCEL_GIT_COMMIT_SHA ?? 'local',
+  },
   // Crawlers that get <title>/<meta>/canonical in <head> rather than streamed
   // into <body>; see lib/seo/html-limited-bots.ts for the list and why.
   htmlLimitedBots: HTML_LIMITED_BOTS,

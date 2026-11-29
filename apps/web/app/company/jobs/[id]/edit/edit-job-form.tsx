@@ -2,7 +2,7 @@
 
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useState, useTransition } from 'react';
+import { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import type { JobPostStatus } from '@prisma/client';
 import { Trash2 } from 'lucide-react';
@@ -12,6 +12,8 @@ import { PostJobFormSchema, type PostJobFormValues } from '@/app/company/jobs/jo
 import { FormSheet } from '@/app/components/console/sheet';
 import { DirtyBar } from '@/app/components/console/dirty-bar';
 import { useHydrated } from '@/lib/use-hydrated';
+import { savedValuesVersion, useFormDraft } from '@/lib/use-form-draft';
+import { editJobDraftStore } from '@/lib/stores/edit-job-draft';
 import { toast } from '@/lib/stores/ui';
 import { unwrap } from '@/lib/action-result';
 
@@ -29,17 +31,33 @@ export function EditJobForm({
   const [isPending, startTransition] = useTransition();
   const [isDeleting, startDelete] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // A restored draft is unsaved work, but reset() rebases RHF's dirty baseline
+  // and would report the form as clean.
+  const [restoredDraft, setRestoredDraft] = useState(false);
 
   const {
     register,
     handleSubmit,
     control,
+    watch,
     reset,
     setValue,
     formState: { errors, isDirty },
   } = useForm<PostJobFormValues>({
     resolver: zodResolver(PostJobFormSchema),
     defaultValues: initial,
+  });
+
+  // Restore on mount, then persist on a debounce. See lib/use-form-draft.ts.
+  // Versioned by the saved values, not updatedAt, which every page view moves.
+  const draftStore = useMemo(() => editJobDraftStore(jobId), [jobId]);
+  const discardDraft = useFormDraft({
+    store: draftStore,
+    watch,
+    reset,
+    initial,
+    version: savedValuesVersion(initial),
+    onRestore: () => setRestoredDraft(true),
   });
 
   // useWatch, not watch(): watch() returns a fresh function on every render
@@ -79,6 +97,8 @@ export function EditJobForm({
         // Rebase the dirty baseline onto what was just saved, so the bar flips
         // back to "All changes saved" instead of staying dirty forever.
         reset(values);
+        discardDraft();
+        setRestoredDraft(false);
         router.refresh();
         toast.success('Job post updated');
       } catch (err) {
@@ -111,9 +131,13 @@ export function EditJobForm({
           )}
 
           <DirtyBar
-            dirty={isDirty}
+            dirty={isDirty || restoredDraft}
             saving={isPending}
-            onDiscard={() => reset(initial)}
+            onDiscard={() => {
+              reset(initial);
+              discardDraft();
+              setRestoredDraft(false);
+            }}
             saveLabel="Save changes"
           >
             <button
