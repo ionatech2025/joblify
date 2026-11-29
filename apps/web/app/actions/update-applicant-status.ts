@@ -19,6 +19,7 @@ import {
 } from '@/lib/applications/transitions';
 import { APPLICATION_STATUS_LABEL } from '@/lib/ui/status';
 import { type ActionResult, fail, succeed } from '@/lib/action-result';
+import { lockVerified, NotVerified } from '@/lib/companies/verified';
 
 class StatusMovedError extends Error {}
 
@@ -73,6 +74,9 @@ export async function updateApplicantStatus(
         after: () => ({ status }),
       },
       async (tx) => {
+        // A revoked company keeps its archived pipelines for an appeal, but
+        // must not reach the candidates in them.
+        await lockVerified(tx, user.id);
         const { count } = await tx.jobApplication.updateMany({
           where: { id: applicationId, status: previousStatus, jobSeeker: { deletedAt: null } },
           data: { status },
@@ -138,6 +142,9 @@ export async function updateApplicantStatus(
       },
     );
   } catch (err) {
+    if (err instanceof NotVerified) {
+      return fail('Your company is no longer verified, so you cannot move applicants.');
+    }
     if (!(err instanceof StatusMovedError)) throw err;
     updateTag(tags.jobApplicants(application.jobPostId));
     return fail(STATUS_MOVED);

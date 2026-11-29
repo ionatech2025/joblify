@@ -4,7 +4,6 @@ import { headers } from 'next/headers';
 import { updateTag } from 'next/cache';
 import { after } from 'next/server';
 import type { z } from 'zod';
-import type { Prisma } from '@prisma/client';
 import { generateObject } from 'ai';
 import * as Sentry from '@sentry/nextjs';
 import { requireRole, assertPlan, AuthError } from '@/lib/auth';
@@ -22,6 +21,7 @@ import { embedJobPost } from '@/workflows/match-score.workflow';
 import { PostJobFormSchema } from '../company/jobs/job-form-schema';
 import { type ActionResult, fail, succeed } from '@/lib/action-result';
 import { applicationsClosed } from '@/lib/jobs/deadline';
+import { lockVerified, NotVerified } from '@/lib/companies/verified';
 
 function slugify(title: string): string {
   return title
@@ -51,21 +51,6 @@ async function verificationBlock(userId: string): Promise<string | null> {
   if (!profile) return 'Finish setting up your company profile before posting jobs.';
   if (profile.verificationStatus !== 'VERIFIED') return NOT_VERIFIED;
   return null;
-}
-
-class NotVerified extends Error {}
-
-// verificationBlock reads before the write, so a revocation can commit in
-// between. The share lock makes this transaction wait for a revocation that
-// already holds the row (and then read REJECTED), or makes the revocation
-// wait for this write, after which it archives the job with the rest.
-async function lockVerified(tx: Prisma.TransactionClient, userId: string): Promise<void> {
-  const rows = await tx.$queryRaw<{ verificationStatus: string }[]>`
-    SELECT "verificationStatus"::text AS "verificationStatus"
-      FROM company_profiles
-     WHERE "userId" = ${userId}::uuid
-       FOR SHARE`;
-  if (rows[0]?.verificationStatus !== 'VERIFIED') throw new NotVerified();
 }
 
 const unlessRevoked = (err: unknown) => {
