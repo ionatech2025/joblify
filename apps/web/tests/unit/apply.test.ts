@@ -269,6 +269,26 @@ describe('submitApplication', () => {
     expect(m.appCreate).not.toHaveBeenCalled();
   });
 
+  it('accepts a letter that fits the 5,000-character counter though the browser sends CRLF', async () => {
+    // The textarea counts a line break as one character; form submission sends two.
+    const asTyped = `${'x'.repeat(99)}\n`.repeat(50);
+    expect(asTyped).toHaveLength(5000);
+    const sent = asTyped.replaceAll('\n', '\r\n');
+
+    expect(await submitApplication(fd({ coverLetter: sent }))).toEqual({
+      ok: true,
+      data: undefined,
+    });
+    expect(m.appCreate.mock.calls[0]![0].data.coverLetter).toBe(asTyped);
+  });
+
+  it('still refuses a cover letter over 5,000 characters', async () => {
+    expect(await submitApplication(fd({ coverLetter: 'x'.repeat(5001) }))).toMatchObject({
+      ok: false,
+    });
+    expect(m.appCreate).not.toHaveBeenCalled();
+  });
+
   it('creates the application with the right ownership on the happy path', async () => {
     await submitApplication(fd({ coverLetter: 'hi' }));
     expect(m.appCreate).toHaveBeenCalledTimes(1);
