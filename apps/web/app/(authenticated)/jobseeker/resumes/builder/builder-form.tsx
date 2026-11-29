@@ -12,6 +12,8 @@ import { Button } from '@/app/components/ui/button';
 import { FormSheet, SheetTitle } from '@/app/components/console/sheet';
 import { DirtyBar } from '@/app/components/console/dirty-bar';
 import { useHydrated } from '@/lib/use-hydrated';
+import { savedValuesVersion, useFormDraft } from '@/lib/use-form-draft';
+import { useWorkHistoryDraftStore } from '@/lib/stores/work-history-draft';
 import { toast } from '@/lib/stores/ui';
 import { endsBeforeStart } from '@/lib/resume/date-order';
 import { moveFocusFromRowAction } from '../../move-focus';
@@ -32,7 +34,8 @@ const EntrySchema = z
     message: 'The end date is before the start date.',
   });
 const FormSchema = z.object({ entries: z.array(EntrySchema).max(20) });
-type FormValues = z.infer<typeof FormSchema>;
+export type WorkHistoryFormValues = z.infer<typeof FormSchema>;
+type FormValues = WorkHistoryFormValues;
 
 const EMPTY_ENTRY = { company: '', title: '', startDate: '', endDate: '', description: '' };
 
@@ -44,18 +47,34 @@ export function ResumeBuilderForm({ initialEntries }: { initialEntries: FormValu
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resumeUrl, setResumeUrl] = useState<string | null>(null);
+  // A restored draft is unsaved work, but reset() rebases RHF's dirty baseline
+  // and would report the form as clean.
+  const [restoredDraft, setRestoredDraft] = useState(false);
+  const initial = { entries: initialEntries.length > 0 ? initialEntries : [EMPTY_ENTRY] };
 
   const {
     register,
     control,
     handleSubmit,
+    watch,
     reset,
     formState: { errors, isDirty },
   } = useForm<FormValues>({
     resolver: zodResolver(FormSchema),
-    defaultValues: { entries: initialEntries.length > 0 ? initialEntries : [EMPTY_ENTRY] },
+    defaultValues: initial,
   });
   const { fields, append, remove } = useFieldArray({ control, name: 'entries' });
+
+  // Restore on mount, then persist on a debounce. See lib/use-form-draft.ts.
+  const discardDraft = useFormDraft({
+    store: useWorkHistoryDraftStore,
+    watch,
+    reset,
+    initial,
+    version: savedValuesVersion(initialEntries),
+    onRestore: () => setRestoredDraft(true),
+  });
+  const unsaved = isDirty || restoredDraft;
 
   function onSave(values: FormValues) {
     setError(null);
@@ -67,6 +86,8 @@ export function ResumeBuilderForm({ initialEntries }: { initialEntries: FormValu
         // isDirty stays permanently true for the rest of the session and
         // "Generate resume PDF" never re-enables.
         reset(values, { keepValues: true });
+        discardDraft();
+        setRestoredDraft(false);
         setSaved(true);
         toast.success('Work experience saved');
       } catch (err) {
@@ -221,11 +242,13 @@ export function ResumeBuilderForm({ initialEntries }: { initialEntries: FormValu
           )}
 
           <DirtyBar
-            dirty={isDirty}
+            dirty={unsaved}
             saving={isSaving}
-            onDiscard={() =>
-              reset({ entries: initialEntries.length > 0 ? initialEntries : [EMPTY_ENTRY] })
-            }
+            onDiscard={() => {
+              reset(initial);
+              discardDraft();
+              setRestoredDraft(false);
+            }}
             saveLabel="Save work experience"
             savingLabel="Saving…"
           >
@@ -234,8 +257,8 @@ export function ResumeBuilderForm({ initialEntries }: { initialEntries: FormValu
               variant="secondary"
               size="sm"
               loading={isGenerating}
-              disabled={isDirty}
-              title={isDirty ? 'Save your changes first' : undefined}
+              disabled={unsaved}
+              title={unsaved ? 'Save your changes first' : undefined}
               onClick={onGenerate}
             >
               {isGenerating ? 'Generating…' : 'Generate resume PDF'}
