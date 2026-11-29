@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import { updateTag } from 'next/cache';
 import { after } from 'next/server';
 import type { z } from 'zod';
+import type { Prisma } from '@prisma/client';
 import { generateObject } from 'ai';
 import * as Sentry from '@sentry/nextjs';
 import { requireRole, assertPlan, AuthError } from '@/lib/auth';
@@ -36,6 +37,8 @@ function uniqueSlug(base: string): string {
 
 const Input = PostJobFormSchema;
 
+const NOT_VERIFIED = 'Only verified companies can create job posts.';
+
 // The verification gate. It FAILS CLOSED: a company with no profile row is not
 // verified. (It used to read `if (profile && status !== 'VERIFIED')`, so a
 // COMPANY account that had never created a profile — reachable via the Clerk
@@ -46,11 +49,29 @@ async function verificationBlock(userId: string): Promise<string | null> {
     select: { verificationStatus: true },
   });
   if (!profile) return 'Finish setting up your company profile before posting jobs.';
-  if (profile.verificationStatus !== 'VERIFIED') {
-    return 'Only verified companies can create job posts.';
-  }
+  if (profile.verificationStatus !== 'VERIFIED') return NOT_VERIFIED;
   return null;
 }
+
+class NotVerified extends Error {}
+
+// verificationBlock reads before the write, so a revocation can commit in
+// between. The share lock makes this transaction wait for a revocation that
+// already holds the row (and then read REJECTED), or makes the revocation
+// wait for this write, after which it archives the job with the rest.
+async function lockVerified(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+  const rows = await tx.$queryRaw<{ verificationStatus: string }[]>`
+    SELECT "verificationStatus"::text AS "verificationStatus"
+      FROM company_profiles
+     WHERE "userId" = ${userId}::uuid
+       FOR SHARE`;
+  if (rows[0]?.verificationStatus !== 'VERIFIED') throw new NotVerified();
+}
+
+const unlessRevoked = (err: unknown) => {
+  if (err instanceof NotVerified) return null;
+  throw err;
+};
 
 export async function postJob(input: z.infer<typeof Input>): Promise<ActionResult<string>> {
   const user = await requireRole('COMPANY');
@@ -105,8 +126,9 @@ export async function postJob(input: z.infer<typeof Input>): Promise<ActionResul
       entity: 'job_post',
       after: (j) => ({ id: j.id, status: j.status, title: j.title }),
     },
-    async (tx) =>
-      tx.jobPost.create({
+    async (tx) => {
+      if (parsed.publish) await lockVerified(tx, user.id);
+      return tx.jobPost.create({
         data: {
           slug,
           companyId: user.id,
@@ -143,8 +165,10 @@ export async function postJob(input: z.infer<typeof Input>): Promise<ActionResul
               }
             : {}),
         },
-      }),
-  );
+      });
+    },
+  ).catch(unlessRevoked);
+  if (!job) return fail(NOT_VERIFIED);
 
   // Off the response path: on Fluid Compute a floating promise can be dropped
   // the moment the response is sent, so every post-save side effect runs
@@ -323,7 +347,7 @@ export async function updateJob(
   const ip = clientIp(h);
   const ua = h.get('user-agent') ?? null;
 
-  await withAudit(
+  const updated = await withAudit(
     { actorId: user.id, ip, ua },
     {
       action: 'JOB_UPDATED',
@@ -331,8 +355,9 @@ export async function updateJob(
       entityId: jobId,
       after: (j) => ({ id: j.id, status: j.status, title: j.title }),
     },
-    (tx) =>
-      tx.jobPost.update({
+    async (tx) => {
+      if (isPublishing) await lockVerified(tx, user.id);
+      return tx.jobPost.update({
         where: { id: existing.id },
         data: {
           ...details,
@@ -354,8 +379,10 @@ export async function updateJob(
               }
             : {}),
         },
-      }),
-  );
+      });
+    },
+  ).catch(unlessRevoked);
+  if (!updated) return fail(NOT_VERIFIED);
 
   after(async () => {
     try {

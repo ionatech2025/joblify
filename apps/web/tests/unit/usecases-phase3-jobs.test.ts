@@ -70,6 +70,8 @@ vi.mock('@/lib/audit', () => ({
     fn({
       jobPost: { create: m.jobCreate, update: m.jobUpdate },
       notification: { create: m.notifCreate },
+      // The publish paths re-read the company's verification under a lock.
+      $queryRaw: async () => [{ verificationStatus: 'VERIFIED' }],
     }),
 }));
 

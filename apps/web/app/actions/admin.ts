@@ -78,7 +78,13 @@ async function revokeInTx(
     select: { id: true, title: true, applications: { select: { jobSeekerId: true } } },
   });
   const jobIds = jobs.map((j) => j.id);
-  await tx.jobPost.updateMany({ where: { id: { in: jobIds } }, data: { status: 'ARCHIVED' } });
+  // By company, not by the ids above: the update above holds the profile row,
+  // so a publish that raced it has committed (publish paths take a share lock
+  // on it) and this statement sees that job too.
+  await tx.jobPost.updateMany({
+    where: { companyId: company.userId, status: 'PUBLISHED', deletedAt: null },
+    data: { status: 'ARCHIVED' },
+  });
 
   const warnings = jobs.flatMap((job) =>
     job.applications.map((a) => safetyWarning(a.jobSeekerId, job)),
