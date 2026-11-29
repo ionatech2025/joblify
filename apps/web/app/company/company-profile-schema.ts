@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { UserType } from '@prisma/client';
 import { optionalPhone } from '@/lib/validation/phone';
 
 // Shared by the create (/employer-setup) and edit (/company/settings) forms and
@@ -82,3 +83,21 @@ export const VerifiedCompanyEditSchema = CompanyProfileSchema.omit({
 });
 
 export type VerifiedCompanyEditInput = z.infer<typeof VerifiedCompanyEditSchema>;
+
+/**
+ * Why this account may not create a company, or null when it may. Creating one
+ * switches the account to COMPANY for good, so an admin would lose the console
+ * and a jobseeker with a profile would lose their applications page.
+ */
+export function companySetupRefusal(
+  userType: UserType,
+  hasJobSeekerProfile: boolean,
+): string | null {
+  if (userType === 'ADMIN') {
+    return 'Admin accounts cannot set up a company. To hire on Joblify, sign up with a separate account.';
+  }
+  if (userType === 'JOB_SEEKER' && hasJobSeekerProfile) {
+    return 'This is your jobseeker account, with your profile and applications. To hire on Joblify, sign up with a separate account so they stay yours.';
+  }
+  return null;
+}

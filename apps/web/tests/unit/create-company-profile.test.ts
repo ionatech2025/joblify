@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   companyCreate: vi.fn(),
   companyUpdateMany: vi.fn(),
   userUpdate: vi.fn(),
+  seekerProfileFindUnique: vi.fn(),
 }));
 
 vi.mock('@/lib/auth', () => ({
@@ -30,6 +31,7 @@ vi.mock('@/lib/db', () => ({
     user: {
       update: m.userUpdate,
     },
+    jobSeekerProfile: { findUnique: m.seekerProfileFindUnique },
   },
 }));
 
@@ -55,7 +57,8 @@ const PROFILE = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  m.requireUser.mockResolvedValue({ id: 'user-1', email: 'jim@ymail.com' });
+  m.requireUser.mockResolvedValue({ id: 'user-1', email: 'jim@ymail.com', userType: 'JOB_SEEKER' });
+  m.seekerProfileFindUnique.mockResolvedValue(null);
   m.requireRole.mockResolvedValue({ id: 'user-1', email: 'jim@ymail.com' });
   m.companyFindUnique.mockResolvedValue(null);
   m.companyFindFirst.mockResolvedValue(null);
@@ -68,6 +71,29 @@ describe('createCompanyProfile', () => {
   it('creates the profile', async () => {
     expect(await createCompanyProfile(PROFILE)).toEqual({ ok: true, data: undefined });
     expect(m.companyCreate).toHaveBeenCalled();
+  });
+
+  it('turns a brand-new account with no jobseeker profile into a company', async () => {
+    expect(await createCompanyProfile(PROFILE)).toEqual({ ok: true, data: undefined });
+    expect(m.userUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ userType: 'COMPANY' }) }),
+    );
+  });
+
+  it('refuses to convert a jobseeker who has a profile, so their applications stay theirs', async () => {
+    m.seekerProfileFindUnique.mockResolvedValue({ id: 'seeker-profile-1' });
+    const res = await createCompanyProfile(PROFILE);
+    expect(res).toEqual({ ok: false, error: expect.stringMatching(/separate account/) });
+    expect(m.userUpdate).not.toHaveBeenCalled();
+    expect(m.companyCreate).not.toHaveBeenCalled();
+  });
+
+  it('refuses to convert an admin account', async () => {
+    m.requireUser.mockResolvedValue({ id: 'admin-1', email: 'a@joblify.test', userType: 'ADMIN' });
+    const res = await createCompanyProfile(PROFILE);
+    expect(res).toEqual({ ok: false, error: expect.stringMatching(/separate account/) });
+    expect(m.userUpdate).not.toHaveBeenCalled();
+    expect(m.companyCreate).not.toHaveBeenCalled();
   });
 
   it('returns, not throws, a company name that is already registered', async () => {

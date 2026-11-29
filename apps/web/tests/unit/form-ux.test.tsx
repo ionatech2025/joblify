@@ -325,7 +325,7 @@ describe('ProfileForm skills filter and save', () => {
 
 describe('EmployerSetupForm', () => {
   it('opts out of native validation and marks what the schema requires', () => {
-    const { container } = render(<EmployerSetupForm hasJobSeekerIdentity={false} />);
+    const { container } = render(<EmployerSetupForm />);
     expect(container.querySelector('form')?.noValidate).toBe(true);
     expect(
       screen.getByRole('textbox', { name: 'Company name' }).getAttribute('aria-required'),
@@ -338,7 +338,7 @@ describe('EmployerSetupForm', () => {
 
   it('reports a too-short description inline, as an alert, without calling the server', async () => {
     const user = userEvent.setup();
-    render(<EmployerSetupForm hasJobSeekerIdentity={false} />);
+    render(<EmployerSetupForm />);
     await user.type(screen.getByRole('textbox', { name: 'Company name' }), 'Acme');
     await user.type(screen.getByRole('textbox', { name: 'About the company' }), 'Too short');
     await user.click(screen.getByRole('button', { name: /create company/i }));
@@ -351,7 +351,7 @@ describe('EmployerSetupForm', () => {
   it('shows a calm message, not the redacted server text, when creating throws', async () => {
     const user = userEvent.setup();
     createCompany.mockRejectedValue(new Error(REDACTED_SERVER_ERROR));
-    render(<EmployerSetupForm hasJobSeekerIdentity={false} />);
+    render(<EmployerSetupForm />);
     await user.type(screen.getByRole('textbox', { name: 'Company name' }), 'Acme');
     await user.type(
       screen.getByRole('textbox', { name: 'About the company' }),
@@ -368,7 +368,7 @@ describe('EmployerSetupForm', () => {
       ok: false,
       error: 'A company with this name is already registered.',
     });
-    render(<EmployerSetupForm hasJobSeekerIdentity={false} />);
+    render(<EmployerSetupForm />);
     await user.type(screen.getByRole('textbox', { name: 'Company name' }), 'Acme');
     await user.type(
       screen.getByRole('textbox', { name: 'About the company' }),
