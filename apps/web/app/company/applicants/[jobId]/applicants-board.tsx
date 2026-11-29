@@ -316,11 +316,15 @@ function StageStepper({
 
   function pick(status: ApplicationStatus) {
     if (status === current) return;
+    const question =
+      status === 'REJECTED'
+        ? `Reject ${name}? They'll be emailed that they weren't selected.`
+        : status === 'OFFER_EXTENDED' || status === 'HIRED'
+          ? `Move ${name} to ${applicationStatusLabel(status)}? They'll be emailed that their application is now ${applicationStatusLabel(status)}.`
+          : null;
     if (
-      status === 'REJECTED' &&
-      !window.confirm(
-        `Reject ${name}? They'll be emailed that they weren't selected. You can move them back later, but the email can't be unsent.`,
-      )
+      question &&
+      !window.confirm(`${question} You can move them back later, but the email can't be unsent.`)
     ) {
       return;
     }
