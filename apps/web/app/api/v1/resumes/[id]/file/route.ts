@@ -18,7 +18,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Who may read résumé R:
  *   - its owner (while it is not deleted);
  *   - a COMPANY that owns a job R was submitted to, via an application that is
- *     still live (a WITHDRAWN application withdraws the employer's access too).
+ *     still live (a WITHDRAWN application withdraws the employer's access too,
+ *     and so does the candidate deleting their account).
  * Nobody else — in particular not other companies, other candidates, or admins
  * (the verification queue never needs a candidate's document).
  *
@@ -46,6 +47,7 @@ export async function GET(
       fileBlobUrl: true,
       fileMime: true,
       deletedAt: true,
+      user: { select: { deletedAt: true } },
     },
   });
   if (!resume) return notFound();
@@ -53,7 +55,7 @@ export async function GET(
   let allowed = false;
   if (resume.userId === user.id) {
     allowed = resume.deletedAt === null;
-  } else if (user.userType === 'COMPANY') {
+  } else if (user.userType === 'COMPANY' && resume.user.deletedAt === null) {
     const grant = await db.jobApplication.findFirst({
       where: {
         resumeId: resume.id,
