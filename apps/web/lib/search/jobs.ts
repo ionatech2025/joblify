@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { searchClient, INDEX, type JobSearchRecord } from '@/lib/search/algolia';
 import { salaryOverlapWhere } from '@/lib/search/salary';
+import { SALARY_FILTER_MAX } from '@/lib/search/job-search-query';
 import { db } from '@/lib/db';
 import { openDeadlineWhere } from '@/lib/jobs/deadline';
 
@@ -34,8 +35,10 @@ export const SearchQuery = z.object({
   workMode: z.enum(['REMOTE', 'HYBRID', 'ONSITE']).optional(),
   jobType: z.enum(['FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERNSHIP', 'TEMPORARY']).optional(),
   experienceLevel: z.enum(['ENTRY', 'MID', 'SENIOR', 'STAFF', 'EXECUTIVE']).optional(),
-  salaryMin: z.coerce.number().int().min(0).max(10_000_000).optional(),
-  salaryMax: z.coerce.number().int().min(0).max(10_000_000).optional(),
+  // Annual amounts, decimals allowed. /jobs leaves out any bound that
+  // salaryFilterError refuses, so the two must accept the same values.
+  salaryMin: z.coerce.number().min(0).max(SALARY_FILTER_MAX).optional(),
+  salaryMax: z.coerce.number().min(0).max(SALARY_FILTER_MAX).optional(),
   radiusKm: z.coerce.number().positive().max(20_000).optional(),
   sort: z.enum(['recent', 'salary']).optional(),
   page: z.coerce.number().int().min(0).max(1000).default(0),

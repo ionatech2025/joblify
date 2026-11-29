@@ -40,6 +40,23 @@ export type JobCardRecord = Pick<
 >;
 
 /**
+ * The largest annual salary bound a search accepts. Stored salaries are 32-bit
+ * integers (at most 2,147,483,647), so a larger yearly bound cannot be compared
+ * in Postgres; a round figure under that keeps the message readable. It is
+ * still far above any annual pay in Ugandan shillings.
+ */
+export const SALARY_FILTER_MAX = 2_000_000_000;
+
+/** Why a salary bound would be refused, or null when it is usable. Blank means no bound. */
+export function salaryFilterError(raw: string): string | null {
+  if (raw === '') return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return 'Use 0 or more.';
+  if (n > SALARY_FILTER_MAX) return `Use ${SALARY_FILTER_MAX.toLocaleString('en-US')} or less.`;
+  return null;
+}
+
+/**
  * A search's identity, independent of how the URL happened to be written.
  *
  * `?q=react&sort=recent`, `?sort=recent&q=react` and `?q=react&sort=recent&page=0`
