@@ -263,7 +263,7 @@ describe('ProfileForm inline field validation (JOB_UC_05.0)', () => {
 
   it('shows inline field errors when required fields (bio, education, skills) are missing on submission', async () => {
     const user = userEvent.setup();
-    render(<ProfileForm initial={initial} allSkills={skills} />);
+    render(<ProfileForm initial={initial} version={null} allSkills={skills} />);
 
     await user.type(screen.getByLabelText('Headline'), 'Senior Designer');
     await user.click(screen.getByRole('button', { name: /Save profile/i }));
@@ -277,7 +277,7 @@ describe('ProfileForm inline field validation (JOB_UC_05.0)', () => {
 
   it('submits successfully when required fields are provided and "No preference" is selected for work mode', async () => {
     const user = userEvent.setup();
-    render(<ProfileForm initial={initial} allSkills={skills} />);
+    render(<ProfileForm initial={initial} version={null} allSkills={skills} />);
 
     await user.type(screen.getByLabelText('Headline'), 'Graphics designer');
     await user.type(
@@ -300,7 +300,7 @@ describe('ProfileForm inline field validation (JOB_UC_05.0)', () => {
 
   it('rejects an invalid phone number with inline error', async () => {
     const user = userEvent.setup();
-    render(<ProfileForm initial={initial} allSkills={skills} />);
+    render(<ProfileForm initial={initial} version={null} allSkills={skills} />);
 
     await user.type(screen.getByLabelText('Headline'), 'Senior Designer');
     // Five digits is too short for any phone number; the rule is 7-15 digits with an

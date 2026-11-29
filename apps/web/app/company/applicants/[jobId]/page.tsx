@@ -41,10 +41,13 @@ export default async function ApplicantsPage({
   });
   if (!job) notFound();
 
+  // A deleted account keeps its rows until the retention sweep hard-deletes it
+  // 30 days later (workflows/retention.workflow.ts); employers stop seeing it now.
+  const live = { jobPostId: jobId, jobSeeker: { deletedAt: null } };
   const [applicantCount, applications, siblings] = await Promise.all([
-    db.jobApplication.count({ where: { jobPostId: jobId } }),
+    db.jobApplication.count({ where: live }),
     db.jobApplication.findMany({
-      where: { jobPostId: jobId },
+      where: live,
       orderBy:
         sort === 'match'
           ? // Unscored applications sort last rather than ahead of a 90% match,

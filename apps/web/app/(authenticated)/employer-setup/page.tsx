@@ -5,6 +5,7 @@ import { db } from '@/lib/db';
 import { EmployerSetupForm } from './employer-setup-form';
 import { CompanySettingsForm } from '@/app/company/settings/company-settings-form';
 import { profileFormValues } from '@/app/company/settings/profile-form-values';
+import { companySetupRefusal } from '@/app/company/company-profile-schema';
 import { ConsoleWidth } from '@/app/components/console/shell';
 import { Breadcrumb, ControlPanel } from '@/app/components/console/control-panel';
 import { FormSheet } from '@/app/components/console/sheet';
@@ -25,12 +26,31 @@ export default async function EmployerSetupPage() {
   if (existing?.verificationStatus === 'VERIFIED') {
     redirect('/company/jobs');
   }
+  const refusal = companySetupRefusal(user.userType, Boolean(jobSeekerProfile));
 
   return (
     <main>
       <ControlPanel breadcrumb={<Breadcrumb items={[{ label: 'Company setup' }]} />} />
       <ConsoleWidth className="max-w-5xl py-3">
-        {existing?.verificationStatus === 'PENDING' ? (
+        {refusal ? (
+          <FormSheet className="py-8 text-center">
+            <div className="bg-brand-subtle text-brand mx-auto mb-3 flex size-11 items-center justify-center rounded-full">
+              <Building2 aria-hidden className="size-5" />
+            </div>
+            <h2 className="text-fg m-0 text-base font-semibold">Hire from a separate account</h2>
+            <p className="text-fg-muted mx-auto mt-2 max-w-md text-[13px] leading-relaxed">
+              {refusal}
+            </p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <Link
+                href="/dashboard"
+                className={`${buttonClasses('secondary', 'sm')} no-underline`}
+              >
+                Back to your dashboard
+              </Link>
+            </div>
+          </FormSheet>
+        ) : existing?.verificationStatus === 'PENDING' ? (
           <FormSheet className="py-8 text-center">
             <div className="bg-warn-subtle text-warn mx-auto mb-3 flex size-11 items-center justify-center rounded-full">
               <Clock aria-hidden className="size-5" />
@@ -102,7 +122,7 @@ export default async function EmployerSetupPage() {
             />
           </>
         ) : (
-          <EmployerSetupForm hasJobSeekerIdentity={Boolean(jobSeekerProfile)} />
+          <EmployerSetupForm />
         )}
       </ConsoleWidth>
     </main>

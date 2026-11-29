@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Container } from './ui/container';
+import { CookieSettingsButton } from './cookie-banner';
 
 const link = 'text-band-fg-muted no-underline transition-colors hover:text-band-fg';
 
@@ -45,6 +46,7 @@ export function Footer() {
             <Link href="/accessibility" className={link}>
               Accessibility
             </Link>
+            <CookieSettingsButton className={`${link} cursor-pointer`} />
           </nav>
         </div>
         <p className="m-0 border-t border-band-fg/10 pt-6 text-band-fg-muted">© Joblify</p>

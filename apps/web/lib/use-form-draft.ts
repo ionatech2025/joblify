@@ -40,7 +40,12 @@ export function useOwnsDrafts(): boolean {
 
 /** The flat `{ draft, update, clear }` shape all four draft stores share. */
 type DraftStoreApi<T> = {
-  getState: () => { draft: Partial<T>; update: (patch: Partial<T>) => void };
+  getState: () => {
+    draft: Partial<T>;
+    baseVersion?: string | null;
+    update: (patch: Partial<T>, baseVersion?: string | null) => void;
+    clear: () => void;
+  };
 };
 
 export function useFormDraft<T extends FieldValues>({
@@ -49,6 +54,7 @@ export function useFormDraft<T extends FieldValues>({
   reset,
   initial,
   onRestore,
+  version,
   delayMs = 400,
 }: {
   /** The zustand store itself — a module singleton, so a stable dependency. */
@@ -63,6 +69,12 @@ export function useFormDraft<T extends FieldValues>({
    * values on screen are unsaved work.
    */
   onRestore?: () => void;
+  /**
+   * The server save `initial` came from (e.g. the row's updatedAt). Drafts are
+   * stamped with it, and a draft stamped with any other value is discarded
+   * rather than restored over newer saved data. Omit it for an unversioned form.
+   */
+  version?: string | null;
   delayMs?: number;
 }): void {
   // Captured at mount and deliberately never refreshed: restore happens once,
@@ -72,16 +84,26 @@ export function useFormDraft<T extends FieldValues>({
   const initialRef = useRef(initial);
   const onRestoreRef = useRef(onRestore);
   const restoredRef = useRef(false);
+  // Unlike `initial`, kept current: a save re-renders the page with the new
+  // version, and typing after it must be stamped with that one.
+  const versionRef = useRef(version);
   const owned = useOwnsDrafts();
+
+  useEffect(() => {
+    versionRef.current = version;
+  }, [version]);
 
   useEffect(() => {
     if (restoredRef.current || !owned) return;
     restoredRef.current = true;
-    const { draft } = store.getState();
-    if (Object.keys(draft).length > 0) {
-      resetRef.current({ ...initialRef.current, ...draft });
-      onRestoreRef.current?.();
+    const { draft, baseVersion, clear } = store.getState();
+    if (Object.keys(draft).length === 0) return;
+    if (versionRef.current !== undefined && baseVersion !== versionRef.current) {
+      clear();
+      return;
     }
+    resetRef.current({ ...initialRef.current, ...draft });
+    onRestoreRef.current?.();
   }, [store, owned]);
 
   useEffect(() => {
@@ -91,7 +113,7 @@ export function useFormDraft<T extends FieldValues>({
     const flush = () => {
       timer = undefined;
       if (!pending) return;
-      store.getState().update(pending);
+      store.getState().update(pending, versionRef.current);
       pending = undefined;
     };
 

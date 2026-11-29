@@ -41,6 +41,15 @@ afterEach(() => {
 });
 
 describe('ApplicantsBoard', () => {
+  it('tells the recruiter the candidate can get these notes, instead of calling them private', () => {
+    render(<ApplicantsBoard applications={[row('a', 'Ada')]} showClosed={false} />);
+    const notes = screen.getByRole('textbox', {
+      name: 'Notes for Ada',
+      description: /candidate can get a copy of these notes/i,
+    });
+    expect(notes.getAttribute('placeholder') ?? '').not.toMatch(/private/i);
+  });
+
   it('keeps a just-saved note when the card moves to another column', async () => {
     const user = userEvent.setup();
     let settle!: () => void;

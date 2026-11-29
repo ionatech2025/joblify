@@ -6,7 +6,7 @@ import { upload } from '@vercel/blob/client';
 import Link from 'next/link';
 import { ArrowLeft, CheckCircle2, FileText, TriangleAlert, Upload } from 'lucide-react';
 import { registerResume, deleteResume, uploadResumeDirect } from '@/app/actions/uploads';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, unwrap } from '@/lib/action-result';
 import { Badge } from '@/app/components/ui/badge';
 import { Button, buttonClasses } from '@/app/components/ui/button';
 import { EmptyState } from '@/app/components/ui/empty-state';
@@ -52,28 +52,27 @@ export function ResumeManager({
     setError(null);
     setBusy(true);
     try {
-      let created: ResumeRow;
+      const safe = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      // Résumés go to the PRIVATE store: the returned URL is not readable on
+      // its own, and registerResume() re-derives everything it persists from
+      // the store rather than from what we send.
+      const stored = await upload(`resumes/${userId}/${safe}`, file, {
+        access: 'private',
+        handleUploadUrl: '/api/v1/uploads/sign',
+      }).catch(() => null);
 
-      // Try Vercel Blob client upload first if configured
-      try {
-        const safe = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-        // Résumés go to the PRIVATE store: the returned URL is not readable on
-        // its own, and registerResume() re-derives everything it persists from
-        // the store rather than from what we send.
-        const blob = await upload(`resumes/${userId}/${safe}`, file, {
-          access: 'private',
-          handleUploadUrl: '/api/v1/uploads/sign',
-        });
-        const reg = await registerResume({ url: blob.url, title: file.name });
-        created = { ...reg, parsed: false, parseFailed: false };
-      } catch {
-        // Fall back to direct server-side upload when client token / Vercel Blob is not available
-        const formData = new FormData();
-        formData.append('file', file);
-        const res = await uploadResumeDirect(formData);
-        const reg = unwrap(res);
-        created = { ...reg, parsed: false, parseFailed: false };
-      }
+      // The direct upload is the fallback for when the browser upload could
+      // not run (no client token or Blob store), never for a failed
+      // registration: the file is already stored by then, and a retry would
+      // store a second copy.
+      const direct = new FormData();
+      direct.append('file', file);
+      const reg = unwrap(
+        stored
+          ? await registerResume({ url: stored.url, title: file.name })
+          : await uploadResumeDirect(direct),
+      );
+      const created: ResumeRow = { ...reg, parsed: false, parseFailed: false };
 
       setResumes((prev) => [created, ...prev]);
       router.refresh();
@@ -81,10 +80,7 @@ export function ResumeManager({
       // unparsed and reads as a half-failed upload.
       toast.success('Resume uploaded', 'We’re parsing it now; match scores appear shortly.');
     } catch (err) {
-      let message =
-        err instanceof Error
-          ? err.message
-          : 'Upload failed. Use a PDF or Word (.docx) file under 5MB.';
+      let message = errorMessage(err, 'Upload failed. Use a PDF or Word (.docx) file under 5MB.');
       if (message.includes('Vercel Blob') || message.includes('token')) {
         message =
           'Upload failed. Please ensure the file is a PDF or Word (.docx) document under 5MB.';

@@ -14,7 +14,7 @@ export const metadata = {
 // REVIEW WITH COUNSEL before launch: the transfer-safeguard sentence, the
 // controller/joint-controller description for employers, and the supervisory
 // authority wording are legal characterisations this file cannot verify.
-const LAST_UPDATED = '2026-10-10';
+const LAST_UPDATED = '2026-11-29';
 
 export default function PrivacyPage() {
   return (
@@ -86,7 +86,10 @@ export default function PrivacyPage() {
         <h2>How long we keep it</h2>
         <ul>
           <li>Active accounts: kept while the account is active.</li>
-          <li>Deleted accounts: removed after 30 days, including your stored résumés and logo.</li>
+          <li>
+            Deleted accounts: employers stop seeing your applications and résumés at once; the data
+            is removed after 30 days, including your stored résumés and logo.
+          </li>
           <li>
             Résumés you delete: removed immediately — unless an employer has already received it
             with an application, in which case it is hidden from you and removed when those
@@ -104,18 +107,19 @@ export default function PrivacyPage() {
           You can <a href="/account/export">download a copy of your data</a> (a JSON file, which is
           also your portable copy), correct it in your profile, or{' '}
           <a href="/account/delete">delete your account</a>. You can object to or restrict
-          processing, withdraw consent at any time (notification settings and the cookie banner),
-          and ask for a person to review anything an automated score contributed to — write to the
-          address below. We respond within 30 days. You may also complain to your data-protection
-          authority.
+          processing, withdraw consent at any time (notification settings, and Cookie settings at
+          the bottom of every page), and ask for a person to review anything an automated score
+          contributed to — write to the address below. We respond within 30 days. You may also
+          complain to your data-protection authority.
         </p>
 
         <h2>Cookies</h2>
         <p>
           Essential cookies keep you signed in. Analytics (Vercel Analytics and Speed Insights) and
-          error-replay sampling run only if you accept them in the cookie banner. Job-view counts
-          are recorded without a person identifier unless you accepted analytics, and IP addresses
-          are stored only as a keyed, daily-rotating hash.
+          error-replay sampling run only if you accept them in the cookie banner. You can change or
+          withdraw that choice at any time with Cookie settings at the bottom of every page.
+          Job-view counts are recorded without a person identifier unless you accepted analytics,
+          and IP addresses are stored only as a keyed, daily-rotating hash.
         </p>
 
         <h2>Children</h2>

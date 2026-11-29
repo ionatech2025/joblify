@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { optionalPhone } from '@/lib/validation/phone';
+import { httpUrl } from '@/lib/validation/http-url';
 import { MAX_PROFILE_SKILLS, PROFILE_SKILLS_LIMIT_MESSAGE } from '@/lib/profile-limits';
 
 // Validation schemas for the profile Server Action.
@@ -57,15 +58,7 @@ export const ProfileSchema = z.object({
   // portfolio link, and skills picked from the canonical Skill catalog.
   education: z.string().max(1000).optional().or(z.literal('')),
   certifications: z.string().max(1000).optional().or(z.literal('')),
-  portfolioUrl: z
-    .string()
-    .trim()
-    .max(300)
-    .optional()
-    .or(z.literal(''))
-    .refine((val) => !val || z.string().url().safeParse(val).success, {
-      message: 'Invalid portfolio URL (e.g. https://github.com/yourname)',
-    }),
+  portfolioUrl: httpUrl('Invalid portfolio URL (e.g. https://github.com/yourname)', 300),
   skillSlugs: z.array(z.string()).max(MAX_PROFILE_SKILLS, PROFILE_SKILLS_LIMIT_MESSAGE).default([]),
 });
 

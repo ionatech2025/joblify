@@ -43,6 +43,7 @@ const RESUME = {
   fileBlobUrl: 'https://s.private.blob.vercel-storage.com/resumes/owner/cv-ab.pdf',
   fileMime: 'application/pdf',
   deletedAt: null as Date | null,
+  user: { deletedAt: null as Date | null },
 };
 
 beforeEach(() => {
@@ -105,6 +106,17 @@ describe('GET /api/v1/resumes/[id]/file', () => {
     m.resumeFindUnique.mockResolvedValue({ ...RESUME, deletedAt: new Date() });
     m.appFindFirst.mockResolvedValue({ id: 'app-1' });
     expect((await GET(req(), params)).status).toBe(200);
+  });
+
+  it('404s the company once the candidate has deleted their account', async () => {
+    m.currentUser.mockResolvedValue({ id: 'company-1', userType: 'COMPANY' });
+    m.resumeFindUnique.mockResolvedValue({
+      ...RESUME,
+      user: { deletedAt: new Date('2026-11-28T00:00:00Z') },
+    });
+    m.appFindFirst.mockResolvedValue({ id: 'app-1' });
+    expect((await GET(req(), params)).status).toBe(404);
+    expect(m.openBlobStream).not.toHaveBeenCalled();
   });
 
   it.each([

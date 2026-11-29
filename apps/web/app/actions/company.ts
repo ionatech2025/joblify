@@ -11,6 +11,7 @@ import { logger } from '@/lib/observability/logger';
 import {
   CompanyProfileSchema,
   VerifiedCompanyEditSchema,
+  companySetupRefusal,
   type CompanyProfileInput,
   type VerifiedCompanyEditInput,
 } from '@/app/company/company-profile-schema';
@@ -42,10 +43,12 @@ export async function createCompanyProfile(input: CompanyProfileInput): Promise<
   if (!result.success) return fail(result.error.issues[0]?.message ?? 'Check the company details.');
   const parsed = result.data;
 
-  const existing = await db.companyProfile.findUnique({
-    where: { userId: user.id },
-    select: { id: true },
-  });
+  const [existing, jobSeekerProfile] = await Promise.all([
+    db.companyProfile.findUnique({ where: { userId: user.id }, select: { id: true } }),
+    db.jobSeekerProfile.findUnique({ where: { userId: user.id }, select: { id: true } }),
+  ]);
+  const refusal = companySetupRefusal(user.userType, Boolean(jobSeekerProfile));
+  if (refusal) return fail(refusal);
   if (existing) return fail('A company profile already exists for this account.');
 
   // Check for duplicate company name (JOB_UC_01.1 / JOB_UC_05.1)

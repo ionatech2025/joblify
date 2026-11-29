@@ -121,6 +121,21 @@ describe('updateApplicantStatus', () => {
     expect(m.notifCreate).not.toHaveBeenCalled();
   });
 
+  it('refuses to move a candidate who deleted their account, and sends them nothing', async () => {
+    m.areaFindUnique.mockResolvedValue({ id: 'area1', title: 'Engineer chat' });
+    m.appFindFirst.mockResolvedValue({
+      ...APPLICATION,
+      jobSeeker: { ...APPLICATION.jobSeeker, deletedAt: new Date('2026-11-28T00:00:00Z') },
+    });
+    const res = await updateApplicantStatus(APP_ID, 'SHORTLISTED');
+    await runAfter();
+    expect(res).toEqual({ ok: false, error: expect.stringMatching(/deleted their account/) });
+    expect(m.appUpdateMany).not.toHaveBeenCalled();
+    expect(m.notifCreate).not.toHaveBeenCalled();
+    expect(m.partCreate).not.toHaveBeenCalled();
+    expect(m.send).not.toHaveBeenCalled();
+  });
+
   it('refuses to set WITHDRAWN on a candidate’s behalf', async () => {
     const res = await updateApplicantStatus(APP_ID, 'WITHDRAWN');
     expect(res).toMatchObject({
@@ -151,7 +166,7 @@ describe('updateApplicantStatus', () => {
     const res = await updateApplicantStatus(APP_ID, 'SHORTLISTED');
     expect(res).toEqual({ ok: true, data: undefined });
     expect(m.appUpdateMany).toHaveBeenCalledWith({
-      where: { id: APP_ID, status: 'SUBMITTED' },
+      where: { id: APP_ID, status: 'SUBMITTED', jobSeeker: { deletedAt: null } },
       data: { status: 'SHORTLISTED' },
     });
     const notif = m.notifCreate.mock.calls[0]![0].data;

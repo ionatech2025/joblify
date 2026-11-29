@@ -24,9 +24,12 @@ export type ProfileFormValues = z.infer<typeof StrictProfileSchema>;
 
 export function ProfileForm({
   initial,
+  version,
   allSkills,
 }: {
   initial: ProfileFormValues;
+  /** When the profile was last saved; null before the first save. */
+  version: string | null;
   allSkills: Array<{ slug: string; label: string }>;
 }) {
   const hydrated = useHydrated();
@@ -67,6 +70,7 @@ export function ProfileForm({
     watch,
     reset,
     initial,
+    version,
     onRestore: () => setRestoredDraft(true),
   });
 
@@ -157,10 +161,14 @@ export function ProfileForm({
             </SheetGroup>
 
             <SheetGroup title="Preferences & experience">
-              <SheetField label="Profile visibility" error={errors.visibility?.message}>
+              <SheetField
+                label="Profile visibility"
+                hint="A private profile is seen only by companies you apply to, subscribe to, or accept an invitation from. A public one is also listed in the talent directory every verified employer can search."
+                error={errors.visibility?.message}
+              >
                 <Select defaultValue={initial.visibility} {...register('visibility')}>
-                  <option value="PRIVATE">Private — only visible to companies I apply to</option>
-                  <option value="PUBLIC">Public — discoverable in /jobseekers listings</option>
+                  <option value="PRIVATE">Private</option>
+                  <option value="PUBLIC">Public — listed in the employer talent directory</option>
                 </Select>
               </SheetField>
               <SheetField label="Preferred work mode" error={errors.desiredWorkMode?.message}>

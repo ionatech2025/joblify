@@ -166,7 +166,7 @@ commit are for `Authorization: Bearer $HEALTH_TOKEN` (an unauthenticated report 
 ## Cookies
 
 Clerk session cookies: httpOnly + Secure + SameSite=Lax. App-managed: `joblify_consent` (banner
-choice). See [COMPLIANCE.md](./COMPLIANCE.md).
+choice, changed or withdrawn from "Cookie settings" in the footer). See [COMPLIANCE.md](./COMPLIANCE.md).
 
 ## Logging — PII redaction
 
