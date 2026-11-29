@@ -74,7 +74,7 @@ export function ApplicantsBoard({
     document.querySelector<HTMLElement>(`[data-stage-control="${id}"]`)?.focus();
   });
 
-  function changeStatus(id: string, status: ApplicationStatus) {
+  function changeStatus(id: string, status: ApplicationStatus, seen: ApplicationStatus) {
     const order = stages.flatMap((s) =>
       s.status === 'WITHDRAWN' ? [] : rows.filter((r) => r.status === s.status),
     );
@@ -88,7 +88,7 @@ export function ApplicantsBoard({
       try {
         // Returns { ok:false } for an expected refusal (e.g. the candidate
         // withdrew); unwrap() routes it to the same handler as a thrown fault.
-        unwrap(await updateApplicantStatus(id, status));
+        unwrap(await updateApplicantStatus(id, status, seen));
         toast.success(
           `Moved to ${applicationStatusLabel(status)}`,
           'The applicant has been notified.',
@@ -180,7 +180,7 @@ function ApplicantCard({
 }: {
   row: Row;
   notesHintId: string;
-  onStatus: (id: string, s: ApplicationStatus) => void;
+  onStatus: (id: string, s: ApplicationStatus, seen: ApplicationStatus) => void;
   onPatch: (patch: RowPatch) => void;
 }) {
   const [openCover, setOpenCover] = useState(false);
@@ -264,7 +264,7 @@ function ApplicantCard({
         id={row.id}
         current={row.status}
         name={name}
-        onSelect={(status) => onStatus(row.id, status)}
+        onSelect={(status) => onStatus(row.id, status, row.status)}
       />
 
       <Textarea

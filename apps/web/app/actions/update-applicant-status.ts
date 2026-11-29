@@ -22,9 +22,15 @@ import { type ActionResult, fail, succeed } from '@/lib/action-result';
 
 class StatusMovedError extends Error {}
 
+const STATUS_MOVED =
+  'This application changed before your update was saved, so nothing was changed. The board now shows its current status.';
+
+// `seenStatus` is the stage on the recruiter's board, which can be stale: a
+// colleague may have rejected the candidate since it loaded.
 export async function updateApplicantStatus(
   applicationId: string,
   status: ApplicationStatus,
+  seenStatus: ApplicationStatus,
 ): Promise<ActionResult> {
   const user = await requireRole('COMPANY');
 
@@ -42,6 +48,10 @@ export async function updateApplicantStatus(
   }
 
   const previousStatus = application.status;
+  if (previousStatus !== seenStatus) {
+    updateTag(tags.jobApplicants(application.jobPostId));
+    return fail(STATUS_MOVED);
+  }
   if (previousStatus === status) return succeed();
 
   // Expected failure → RETURNED (a thrown message is redacted in production).
@@ -130,9 +140,7 @@ export async function updateApplicantStatus(
   } catch (err) {
     if (!(err instanceof StatusMovedError)) throw err;
     updateTag(tags.jobApplicants(application.jobPostId));
-    return fail(
-      'This application changed before your update was saved, so nothing was changed. The board now shows its current status.',
-    );
+    return fail(STATUS_MOVED);
   }
 
   updateTag(tags.userApplications(application.jobSeekerId));
