@@ -45,6 +45,7 @@ vi.mock('@/lib/auth', () => ({
 
 vi.mock('@/lib/ratelimit', () => ({
   chatMessageLimit: m.chatMessageLimit,
+  shareJobLimit: vi.fn().mockResolvedValue({ success: true }),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -79,6 +80,7 @@ vi.mock('@/lib/db', () => ({
     },
     notification: {
       create: m.notifCreate,
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
   },
@@ -123,7 +125,7 @@ describe('Phase 6: Premium & Future Features (Tests 121–133)', () => {
     m.userFindFirst.mockResolvedValue({
       id: USER_ID,
       userType: 'JOB_SEEKER',
-      jobSeekerProfile: { profileType: 'EMPLOYABLE' },
+      jobSeekerProfile: { profileType: 'EMPLOYABLE', visibility: 'PUBLIC' },
     });
     m.companyProfileFindUnique.mockResolvedValue({ companyName: 'Acme Corp' });
     m.jobFindFirst.mockResolvedValue({ id: JOB_ID, slug: 'rust-dev', title: 'Rust Developer' });

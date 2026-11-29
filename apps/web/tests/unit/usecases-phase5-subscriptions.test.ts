@@ -47,7 +47,10 @@ vi.mock('@/lib/auth', () => ({
   AuthError: m.AuthError,
 }));
 
-vi.mock('@/lib/ratelimit', () => ({ inviteLimit: vi.fn().mockResolvedValue({ success: true }) }));
+vi.mock('@/lib/ratelimit', () => ({
+  inviteLimit: vi.fn().mockResolvedValue({ success: true }),
+  shareJobLimit: vi.fn().mockResolvedValue({ success: true }),
+}));
 
 vi.mock('@/lib/db', () => ({
   db: {
@@ -66,7 +69,7 @@ vi.mock('@/lib/db', () => ({
       update: m.invUpdate,
     },
     jobPost: { findFirst: m.jobFindFirst },
-    notification: { create: m.notifCreate },
+    notification: { create: m.notifCreate, findFirst: vi.fn().mockResolvedValue(null) },
   },
 }));
 
@@ -215,6 +218,11 @@ describe('Phase 5: Subscription & Matching (Tests 104–120)', () => {
   // 113 Phase 5: Subscription & Matching JOB_UC_10.0 View Jobseekers' Profiles
   it("113. Clicking 'Share Job Post' from a Jobseeker's profile lets the company select one of its active posts and sends the link to the Jobseeker's inbox", async () => {
     m.requireRole.mockResolvedValue({ id: 'comp1', plan: 'PRO' });
+    m.userFindFirst.mockResolvedValue({
+      id: 'seeker1',
+      userType: 'JOB_SEEKER',
+      jobSeekerProfile: { visibility: 'PUBLIC' },
+    });
     const result = await shareJobWithJobseeker('job-1', 'seeker1');
     expect(result).toEqual({ ok: true, data: undefined });
     expect(m.notifCreate).toHaveBeenCalledWith(
