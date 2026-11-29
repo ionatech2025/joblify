@@ -39,7 +39,11 @@ const ApplySchema = z.object({
 const RESUME_GONE = 'That résumé is no longer available. Choose another.';
 class ResumeGone extends Error {}
 
-export async function submitApplication(formData: FormData): Promise<ActionResult> {
+// 'already-applied' is a success: it is how a retry after a dropped
+// connection learns the first attempt went through.
+export type ApplyOutcome = 'submitted' | 'already-applied';
+
+export async function submitApplication(formData: FormData): Promise<ActionResult<ApplyOutcome>> {
   // 1. BotID Pro on the apply funnel.
   const verdict = await checkBotId();
   if (verdict.isBot) return fail('Suspicious traffic. Please try again.');
@@ -92,7 +96,7 @@ export async function submitApplication(formData: FormData): Promise<ActionResul
     where: { jobPostId_jobSeekerId: { jobPostId: job.id, jobSeekerId: user.id } },
     select: { id: true },
   });
-  if (existing) return fail('You already applied to this job.');
+  if (existing) return succeed('already-applied');
 
   // 6. Rate limit per user (20/day).
   const rl = await applyLimit(user.id);
@@ -149,7 +153,7 @@ export async function submitApplication(formData: FormData): Promise<ActionResul
     throw err;
   });
   if (application === 'resume-gone') return fail(RESUME_GONE);
-  if (!application) return succeed();
+  if (!application) return succeed('already-applied');
 
   // 9. Invalidate downstream caches.
   updateTag(tags.userApplications(user.id));
@@ -197,7 +201,7 @@ export async function submitApplication(formData: FormData): Promise<ActionResul
     { applicationId: application.id, userId: user.id, jobId: job.id },
     'application submitted',
   );
-  return succeed();
+  return succeed('submitted');
 }
 
 class ApplicationMovedError extends Error {}

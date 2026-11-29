@@ -142,7 +142,7 @@ describe('Phase 4: Application Flow (Tests 88–103)', () => {
   // 88 Phase 4: Application Flow JOB_UC_08.1 Apply to Job Post
   it('88. Apply to an active job post by uploading a supported resume file (PDF or DOCX under 5MB) submits the application successfully and shows a confirmation', async () => {
     const result = await submitApplication(formData());
-    expect(result).toEqual({ ok: true, data: undefined });
+    expect(result).toEqual({ ok: true, data: 'submitted' });
     expect(m.appCreate).toHaveBeenCalledTimes(1);
   });
 
@@ -156,10 +156,8 @@ describe('Phase 4: Application Flow (Tests 88–103)', () => {
   it('90. Attempt to apply to a job post the user has already applied to is blocked with a duplicate-application message', async () => {
     m.appFindUnique.mockResolvedValue({ id: 'existing-app' });
     const result = await submitApplication(formData());
-    expect(result).toMatchObject({
-      ok: false,
-      error: expect.stringMatching(/already applied/i),
-    });
+    // Nothing is created; the form tells the candidate the first one was received.
+    expect(result).toEqual({ ok: true, data: 'already-applied' });
     expect(m.appCreate).not.toHaveBeenCalled();
   });
 

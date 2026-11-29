@@ -256,7 +256,7 @@ describe('submitApplication', () => {
         companyProfile: { companyName: 'Acme', verificationStatus: 'VERIFIED' },
       },
     });
-    await expect(submitApplication(fd())).resolves.toEqual({ ok: true, data: undefined });
+    await expect(submitApplication(fd())).resolves.toEqual({ ok: true, data: 'submitted' });
     expect(m.appCreate).toHaveBeenCalledTimes(1);
   });
 
