@@ -260,7 +260,12 @@ describe('Phase 4: Application Flow (Tests 88–103)', () => {
     m.requireRole.mockResolvedValue({ id: 'comp-user-1', userType: 'COMPANY', plan: 'PRO' });
     await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
     expect(m.appUpdateMany).toHaveBeenCalledWith({
-      where: { id: APP_ID, status: 'SUBMITTED', jobSeeker: { deletedAt: null } },
+      where: {
+        id: APP_ID,
+        status: 'SUBMITTED',
+        jobSeeker: { deletedAt: null },
+        jobPost: { deletedAt: null },
+      },
       data: { status: 'SHORTLISTED' },
     });
     expect(m.chatPartCreate).toHaveBeenCalledWith({
@@ -273,7 +278,12 @@ describe('Phase 4: Application Flow (Tests 88–103)', () => {
     m.requireRole.mockResolvedValue({ id: 'comp-user-1', userType: 'COMPANY', plan: 'PRO' });
     await updateApplicantStatus(APP_ID, 'REJECTED', 'SUBMITTED');
     expect(m.appUpdateMany).toHaveBeenCalledWith({
-      where: { id: APP_ID, status: 'SUBMITTED', jobSeeker: { deletedAt: null } },
+      where: {
+        id: APP_ID,
+        status: 'SUBMITTED',
+        jobSeeker: { deletedAt: null },
+        jobPost: { deletedAt: null },
+      },
       data: { status: 'REJECTED' },
     });
     expect(m.chatPartCreate).not.toHaveBeenCalled();

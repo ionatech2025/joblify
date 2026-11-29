@@ -47,6 +47,9 @@ export async function updateApplicantStatus(
   if (application.jobSeeker.deletedAt) {
     return fail('This candidate deleted their account, so their application can no longer change.');
   }
+  if (application.jobPost.deletedAt) {
+    return fail('This job was deleted, so its applications can no longer change.');
+  }
 
   const previousStatus = application.status;
   if (previousStatus !== seenStatus) {
@@ -78,7 +81,12 @@ export async function updateApplicantStatus(
         // must not reach the candidates in them.
         await lockVerified(tx, user.id);
         const { count } = await tx.jobApplication.updateMany({
-          where: { id: applicationId, status: previousStatus, jobSeeker: { deletedAt: null } },
+          where: {
+            id: applicationId,
+            status: previousStatus,
+            jobSeeker: { deletedAt: null },
+            jobPost: { deletedAt: null },
+          },
           data: { status },
         });
         if (count === 0) throw new StatusMovedError();

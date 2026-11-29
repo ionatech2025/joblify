@@ -55,9 +55,12 @@ type RowPatch = Pick<Row, 'id'> & Partial<Row>;
 export function ApplicantsBoard({
   applications,
   showClosed,
+  readOnly = false,
 }: {
   applications: Row[];
   showClosed: boolean;
+  /** A deleted or archived job: its applicants can be read, not moved or annotated. */
+  readOnly?: boolean;
 }) {
   const [rows, patchRow] = useOptimistic(applications, (current, patch: RowPatch) =>
     current.map((r) => (r.id === patch.id ? { ...r, ...patch } : r)),
@@ -162,6 +165,7 @@ export function ApplicantsBoard({
                   notesHintId={notesHintId}
                   onStatus={changeStatus}
                   onPatch={patchRow}
+                  readOnly={readOnly}
                 />
               ))}
             </KanbanColumn>
@@ -177,11 +181,13 @@ function ApplicantCard({
   notesHintId,
   onStatus,
   onPatch,
+  readOnly,
 }: {
   row: Row;
   notesHintId: string;
   onStatus: (id: string, s: ApplicationStatus, seen: ApplicationStatus) => void;
   onPatch: (patch: RowPatch) => void;
+  readOnly: boolean;
 }) {
   const [openCover, setOpenCover] = useState(false);
   const serverNotes = row.recruiterNotes ?? '';
@@ -260,14 +266,17 @@ function ApplicantCard({
         </p>
       )}
 
-      <StageStepper
-        id={row.id}
-        current={row.status}
-        name={name}
-        onSelect={(status) => onStatus(row.id, status, row.status)}
-      />
+      {readOnly ? null : (
+        <StageStepper
+          id={row.id}
+          current={row.status}
+          name={name}
+          onSelect={(status) => onStatus(row.id, status, row.status)}
+        />
+      )}
 
       <Textarea
+        readOnly={readOnly}
         value={notes}
         onChange={(e) => {
           setNotes(e.target.value);

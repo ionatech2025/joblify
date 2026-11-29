@@ -194,7 +194,12 @@ describe('updateApplicantStatus', () => {
     const res = await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
     expect(res).toEqual({ ok: true, data: undefined });
     expect(m.appUpdateMany).toHaveBeenCalledWith({
-      where: { id: APP_ID, status: 'SUBMITTED', jobSeeker: { deletedAt: null } },
+      where: {
+        id: APP_ID,
+        status: 'SUBMITTED',
+        jobSeeker: { deletedAt: null },
+        jobPost: { deletedAt: null },
+      },
       data: { status: 'SHORTLISTED' },
     });
     const notif = m.notifCreate.mock.calls[0]![0].data;

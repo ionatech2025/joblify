@@ -52,7 +52,7 @@ export function EditJobForm({
     if (isDeleting) return;
     if (
       !window.confirm(
-        'Delete this job post? Existing applications and chat history are kept, but the listing is removed from search and your active posts.',
+        'Delete this job post? It comes out of search and stops taking applications. Its open applications are closed and those candidates are told. The post moves to Archived, where you can still read its applicants.',
       )
     ) {
       return;
