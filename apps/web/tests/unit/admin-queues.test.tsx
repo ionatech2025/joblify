@@ -5,10 +5,12 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { VerificationQueue, type PendingCompany } from '@/app/admin/verification-queue';
 import { JobReportsQueue, type OpenReport } from '@/app/admin/job-reports';
+import { VerifiedCompanies, type VerifiedCompany } from '@/app/admin/verified-companies';
 
 const m = vi.hoisted(() => ({
   verifyCompany: vi.fn(),
   resolveJobReport: vi.fn(),
+  revokeCompanyVerification: vi.fn(),
   requireRole: vi.fn(),
   companyFindMany: vi.fn(),
   reportFindMany: vi.fn(),
@@ -18,6 +20,7 @@ const m = vi.hoisted(() => ({
 vi.mock('@/app/actions/admin', () => ({
   verifyCompany: m.verifyCompany,
   resolveJobReport: m.resolveJobReport,
+  revokeCompanyVerification: m.revokeCompanyVerification,
 }));
 vi.mock('@/lib/auth', () => ({ requireRole: m.requireRole }));
 vi.mock('@/lib/db', () => ({
@@ -55,6 +58,16 @@ const report = (id: string, title: string): OpenReport => ({
   jobTitle: title,
   jobSlug: id,
   companyName: 'Shady LLC',
+  companyVerified: true,
+});
+
+const verified = (id: string, name: string): VerifiedCompany => ({
+  id,
+  companyName: name,
+  slug: id,
+  updatedAt: UPDATED_AT,
+  reviewedAt: '2026-10-01T09:00:00.000Z',
+  liveJobs: 3,
 });
 
 function withHeading(ui: React.ReactNode) {
@@ -71,6 +84,7 @@ function withHeading(ui: React.ReactNode) {
 beforeEach(() => {
   m.verifyCompany.mockResolvedValue({ ok: true, data: undefined });
   m.resolveJobReport.mockResolvedValue({ ok: true, data: undefined });
+  m.revokeCompanyVerification.mockResolvedValue({ ok: true, data: undefined });
 });
 afterEach(() => {
   cleanup();
@@ -192,6 +206,35 @@ describe('JobReportsQueue', () => {
     expect(within(document.activeElement!.closest('tr')!).getByText('Easy Money')).toBeDefined();
   });
 
+  it('can revoke the company along with the job, with the same reason', async () => {
+    const user = userEvent.setup();
+    render(
+      <JobReportsQueue headingId="queue-heading" initial={[report('r1', 'Fake Data Entry')]} />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Remove job' }));
+    const reason = screen.getByRole('textbox', { name: 'Reason for removing Fake Data Entry' });
+    await user.type(reason, 'Asks for a registration fee');
+    await user.click(screen.getByRole('checkbox', { name: /also revoke shady llc/i }));
+    await user.click(within(reason.closest('form')!).getByRole('button', { name: 'Remove job' }));
+    expect(m.resolveJobReport).toHaveBeenCalledWith('r1', {
+      outcome: 'ACTIONED',
+      reason: 'Asks for a registration fee',
+      revokeCompany: true,
+    });
+  });
+
+  it('offers no revocation for a company that is not verified', async () => {
+    const user = userEvent.setup();
+    render(
+      <JobReportsQueue
+        headingId="queue-heading"
+        initial={[{ ...report('r1', 'Fake Data Entry'), companyVerified: false }]}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Remove job' }));
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
   it('focuses the previous report when the last row is dismissed', async () => {
     const user = userEvent.setup();
     render(
@@ -209,13 +252,75 @@ describe('JobReportsQueue', () => {
   });
 });
 
+describe('VerifiedCompanies', () => {
+  it('revokes a company with a reason bound to the version the admin saw', async () => {
+    const user = userEvent.setup();
+    render(
+      withHeading(
+        <VerifiedCompanies
+          headingId="queue-heading"
+          initial={[verified('a', 'Acme'), verified('b', 'Beta')]}
+        />,
+      ),
+    );
+    expect(within(screen.getByText('Acme').closest('tr')!).getByText('3')).toBeDefined();
+    await user.click(screen.getAllByRole('button', { name: 'Revoke' })[0]!);
+    const reason = screen.getByRole('textbox', { name: 'Reason for revoking Acme' });
+    await user.click(within(reason.closest('form')!).getByRole('button', { name: 'Revoke' }));
+    expect(m.revokeCompanyVerification).not.toHaveBeenCalled();
+
+    await user.type(reason, 'Charges applicants a training fee');
+    await user.click(within(reason.closest('form')!).getByRole('button', { name: 'Revoke' }));
+    expect(m.revokeCompanyVerification).toHaveBeenCalledWith(
+      'a',
+      'Charges applicants a training fee',
+      UPDATED_AT,
+    );
+    expect(screen.queryByText('Acme')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Revoke' }));
+  });
+
+  it('puts the company back and says why when the server refuses', async () => {
+    const user = userEvent.setup();
+    m.revokeCompanyVerification.mockResolvedValue({
+      ok: false,
+      error:
+        'This company changed or was reviewed since you loaded the page. Reload to see the latest.',
+    });
+    render(<VerifiedCompanies headingId="queue-heading" initial={[verified('a', 'Acme')]} />);
+    await user.click(screen.getByRole('button', { name: 'Revoke' }));
+    await user.type(screen.getByRole('textbox'), 'Scam');
+    await user.click(
+      within(screen.getByRole('textbox').closest('form')!).getByRole('button', { name: 'Revoke' }),
+    );
+    expect((await screen.findByRole('alert')).textContent).toMatch(/changed or was reviewed/);
+    expect(screen.getByText('Acme')).toBeDefined();
+  });
+});
+
 describe('AdminPage', () => {
   it('lists each platform metric term before its value, and passes the owner phone and reviewed version to the queue', async () => {
     m.requireRole.mockResolvedValue({ id: 'admin1' });
     const { createdAt, updatedAt, phone, ...rest } = company('a', 'Acme');
-    m.companyFindMany.mockResolvedValue([
-      { ...rest, createdAt: new Date(createdAt), updatedAt: new Date(updatedAt), user: { phone } },
-    ]);
+    m.companyFindMany
+      .mockResolvedValueOnce([
+        {
+          ...rest,
+          createdAt: new Date(createdAt),
+          updatedAt: new Date(updatedAt),
+          user: { phone },
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: 'v1',
+          companyName: 'Verified Co',
+          slug: 'verified-co',
+          updatedAt: new Date(UPDATED_AT),
+          reviewedAt: null,
+          user: { _count: { jobsPosted: 2 } },
+        },
+      ]);
     m.reportFindMany.mockResolvedValue([]);
     m.userCount.mockResolvedValue(1200);
     m.jobCount.mockResolvedValue(30);
@@ -229,5 +334,6 @@ describe('AdminPage', () => {
     expect(screen.getByText('+256700000001')).toBeDefined();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Verify' }));
     expect(m.verifyCompany).toHaveBeenCalledWith('a', { status: 'VERIFIED' }, UPDATED_AT);
+    expect(within(screen.getByText('Verified Co').closest('tr')!).getByText('2')).toBeDefined();
   });
 });
