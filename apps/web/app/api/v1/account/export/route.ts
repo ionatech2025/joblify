@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireUser } from '@/lib/auth';
+import { currentUser } from '@/lib/auth';
 import { accountExportLimit } from '@/lib/ratelimit';
 import { buildGdprExport } from '@/workflows/gdpr-export.workflow';
 import { logger } from '@/lib/observability/logger';
@@ -10,8 +10,12 @@ export const maxDuration = 60;
 //
 // Responds with the export itself as a file download. There is no stored copy
 // and no link to leak: the bytes go to the authenticated session that asked.
+//
+// A lapsed session gets 401, not requireUser()'s redirect: the caller is
+// fetch(), which would follow it and save the sign-in page as the export.
 export async function POST() {
-  const user = await requireUser();
+  const user = await currentUser();
+  if (!user) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
 
   const rl = await accountExportLimit(user.id);
   if (!rl.success)

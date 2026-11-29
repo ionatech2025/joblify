@@ -1,24 +1,13 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-const m = vi.hoisted(() => {
-  class AuthError extends Error {
-    code: string;
-    constructor(code: string) {
-      super(code);
-      this.name = 'AuthError';
-      this.code = code;
-    }
-  }
-  return {
-    AuthError,
-    requireRole: vi.fn(),
-    limit: vi.fn(),
-    streamText: vi.fn(),
-    convertToModelMessages: vi.fn(),
-  };
-});
+const m = vi.hoisted(() => ({
+  currentUser: vi.fn(),
+  limit: vi.fn(),
+  streamText: vi.fn(),
+  convertToModelMessages: vi.fn(),
+}));
 
-vi.mock('@/lib/auth', () => ({ requireRole: m.requireRole, AuthError: m.AuthError }));
+vi.mock('@/lib/auth', () => ({ currentUser: m.currentUser }));
 vi.mock('@/lib/ratelimit', () => ({ bioCoachLimit: m.limit }));
 vi.mock('@/lib/ai/gateway', () => ({
   gateway: () => ({}),
@@ -44,17 +33,17 @@ const post = (body: unknown, headers: Record<string, string> = {}) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  m.requireRole.mockResolvedValue({ id: 'seeker1' });
+  m.currentUser.mockResolvedValue({ id: 'seeker1', userType: 'JOB_SEEKER' });
   m.limit.mockResolvedValue({ success: true });
   m.convertToModelMessages.mockImplementation(async (x: unknown) => x);
   m.streamText.mockReturnValue({ toUIMessageStreamResponse: () => new Response('ok') });
 });
 
 describe('POST /api/v1/ai/bio-coach', () => {
-  it('maps auth failures to 401/403 instead of a bare 500', async () => {
-    m.requireRole.mockRejectedValue(new m.AuthError('UNAUTHENTICATED'));
+  it('answers a signed-out caller with 401 and a non-jobseeker with 403', async () => {
+    m.currentUser.mockResolvedValue(null);
     expect((await post({ messages: [msg('user', 'hi')] })).status).toBe(401);
-    m.requireRole.mockRejectedValue(new m.AuthError('FORBIDDEN'));
+    m.currentUser.mockResolvedValue({ id: 'comp1', userType: 'COMPANY' });
     expect((await post({ messages: [msg('user', 'hi')] })).status).toBe(403);
   });
 

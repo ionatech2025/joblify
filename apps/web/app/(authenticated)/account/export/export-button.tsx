@@ -1,20 +1,30 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import Link from 'next/link';
 import { Button } from '@/app/components/ui/button';
 import { toast } from '@/lib/stores/ui';
+
+const SIGN_IN_AGAIN = `/sign-in?redirect_url=${encodeURIComponent('/account/export')}`;
 
 export function ExportButton() {
   const [isPending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
 
   function start() {
     setMessage(null);
     setError(null);
+    setSignedOut(false);
     startTransition(async () => {
       try {
         const res = await fetch('/api/v1/account/export', { method: 'POST' });
+        if (res.status === 401) {
+          setSignedOut(true);
+          toast.error('Session ended', 'Sign in again to download your data.');
+          return;
+        }
         if (!res.ok) {
           const body = (await res.json().catch(() => null)) as { error?: string } | null;
           throw new Error(body?.error ?? `Failed: ${res.status}`);
@@ -56,6 +66,15 @@ export function ExportButton() {
       {error && (
         <p role="alert" className="mt-4 text-danger">
           {error}
+        </p>
+      )}
+      {signedOut && (
+        <p role="alert" className="mt-4 text-danger">
+          Your session has ended.{' '}
+          <Link href={SIGN_IN_AGAIN} className="underline">
+            Sign in again
+          </Link>
+          , then request the export.
         </p>
       )}
     </div>

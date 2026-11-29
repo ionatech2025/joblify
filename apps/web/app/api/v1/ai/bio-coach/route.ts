@@ -1,6 +1,6 @@
 import { streamText, convertToModelMessages, type UIMessage } from 'ai';
 import { z } from 'zod';
-import { requireRole, AuthError } from '@/lib/auth';
+import { currentUser } from '@/lib/auth';
 import { aiModelFor, logAiCall } from '@/lib/ai/groq';
 import { BIO_COACH_SYSTEM } from '@/lib/ai/prompts/bio-coach';
 import { fenceUntrusted, sanitizeUntrustedText, untrustedInputNotice } from '@/lib/ai/untrusted';
@@ -32,15 +32,11 @@ const Body = z.object({
 });
 
 export async function POST(req: Request) {
-  let user;
-  try {
-    user = await requireRole('JOB_SEEKER');
-  } catch (err) {
-    if (err instanceof AuthError) {
-      return new Response('Forbidden', { status: err.code === 'UNAUTHENTICATED' ? 401 : 403 });
-    }
-    throw err;
-  }
+  // Not requireRole(): its redirect to /sign-in would reach useChat as a 200
+  // sign-in page rather than as the 401 it is.
+  const user = await currentUser();
+  if (!user) return Response.json({ error: 'unauthenticated' }, { status: 401 });
+  if (user.userType !== 'JOB_SEEKER') return new Response('Forbidden', { status: 403 });
 
   const rl = await bioCoachLimit(user.id);
   if (!rl.success) {
