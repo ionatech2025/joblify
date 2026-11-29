@@ -69,7 +69,8 @@ Skipping any step is a bug. See `app/actions/apply.ts` for a complete example wi
 `applicationDeadline` is a calendar date stored at UTC midnight. Applications stay open through
 that whole day (UTC), so "Apply by Nov 14" closes at the start of Nov 15. Every check goes
 through [`lib/jobs/deadline.ts`](../lib/jobs/deadline.ts): `applicationsClosed()` for a row in
-hand and `openDeadlineWhere()` for a Prisma filter. Do not compare `applicationDeadline` with
+hand, `openDeadlineWhere()` for a Prisma filter, and `openDeadlineCutoff()` for raw SQL
+(`"applicationDeadline" > cutoff`, as the Matches query uses). Do not compare `applicationDeadline` with
 `new Date()` directly; that closes a job a full day early, which is the bug this module fixed.
 
 ## Route Handler patterns
@@ -254,7 +255,7 @@ JPEG → soft-delete the row and abort. Legacy `.doc` (reported as `application/
 
 ## Error handling
 
-- **Server Actions**: _expected_ failures (validation, rate limit, "already applied", a refused transition) **return** an `ActionResult` — a thrown message is replaced by React's redaction paragraph in production. Unexpected ones (auth, DB) throw. See `lib/action-result.ts`. On the client, `errorMessage(err, fallback)` shows the fallback instead of that paragraph when something still throws.
+- **Server Actions**: _expected_ failures (validation, rate limit, a passed deadline, a refused transition) **return** an `ActionResult` — a thrown message is replaced by React's redaction paragraph in production. Unexpected ones (auth, DB) throw. See `lib/action-result.ts`. On the client, `errorMessage(err, fallback)` shows the fallback instead of that paragraph when something still throws. A retry that finds its own earlier write is a success, not a failure: `submitApplication` returns `succeed('already-applied')` so the apply form can say the first attempt was received.
 - **Route Handlers**: return `NextResponse.json({ error: 'machine-code', detail: dev-only }, { status: 4xx | 5xx })`.
 - **Workflows**: throw. Workflow retries handle transient errors; deterministic errors (mime mismatch, missing row) should not retry — they raise + log.
 - **AuthError**: thrown by `requireUser` / `requireRole` / `requireSelfOrAdmin`. Caught at the route or layout level (which redirects to `/sign-in`).

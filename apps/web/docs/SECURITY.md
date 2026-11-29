@@ -54,13 +54,21 @@ Three-layer gate. See [AUTH.md](./AUTH.md):
 **Tenancy is enforced in every controller**, not just the layout — see
 `app/actions/update-applicant-status.ts`: `db.jobApplication.findFirst({ where: { id, jobPost: { companyId: user.id } } })`.
 
-**Verification gates fail closed.** Posting or publishing a job and applying to one require a company
-profile that exists _and_ is `VERIFIED` (`app/actions/post-job.ts` `verificationBlock`,
-`app/actions/apply.ts`). "No profile row" is "not verified".
+**Verification gates fail closed.** Posting or publishing a job, moving an applicant, and applying to
+a job require a company profile that exists _and_ is `VERIFIED` (`app/actions/post-job.ts`
+`verificationBlock`, `app/actions/apply.ts`). "No profile row" is "not verified". Publishing and
+moving an applicant re-read verification under a share lock inside their own write
+(`lib/companies/verified.ts` `lockVerified`), so neither can slip past a revocation that commits
+between the check and the write. A revoked company keeps its archived pipelines for an appeal but
+cannot notify or email the candidates in them.
 
 **Application status** is recruiter-controlled except `WITHDRAWN`, which belongs to the candidate
 (`lib/applications/transitions.ts`): a recruiter can neither set it nor reopen a withdrawn
-application.
+application. Both sides send the status they saw (`updateApplicantStatus`, `withdrawApplication`)
+and are refused when it has changed, so a stale screen cannot throw away an offer or move a
+rejected candidate. A deleted or removed job closes its open applications as `REJECTED` (Not
+selected) in the same transaction (`lib/applications/close-open.ts`), and its applications cannot
+move again.
 
 **Résumés are readable only through `GET /api/v1/resumes/[id]/file`** — the owner, or a company with
 a live (non-withdrawn) application that used that résumé. Anyone else gets 404. The response is
@@ -179,8 +187,8 @@ private objects (log the pathname).
 Any signed-in user can report a posting (`app/actions/report-job.ts`: rate-limited, one report per
 reporter per job, not your own job). Admins resolve the queue on `/admin`
 (`resolveJobReport`): _remove_ needs a reason (kept in the audit event), archives the posting
-immediately, notifies the company, warns every applicant in-app, de-indexes it and closes every open
-report on it; _dismiss_ closes just that report. Both write only while the report is still open, so a
+immediately, closes its open applications, notifies the company, warns every applicant in-app,
+de-indexes it and closes every open report on it; _dismiss_ closes just that report. Both write only while the report is still open, so a
 second admin or a stale tab gets "resolved since you loaded the queue" instead of archiving, notifying
 and auditing twice. Company verification gates who can post; reports and revocation are the control
 for a verified account that goes bad.
