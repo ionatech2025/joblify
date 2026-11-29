@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { ChevronLeft, ChevronRight, SearchX, SlidersHorizontal } from 'lucide-react';
 import {
   canonicalSearchString,
+  salaryFilterError,
   type JobCardRecord,
   type JobSearchPage,
 } from '@/lib/search/job-search-query';
@@ -30,6 +31,8 @@ const MORE_FILTER_KEYS = [
   'salaryMin',
   'salaryMax',
 ] as const;
+
+const SALARY_KEYS = ['salaryMin', 'salaryMax'] as const;
 
 const SELECTS = {
   workMode: [
@@ -81,9 +84,16 @@ export function JobsSearch({
   const qs = searchParams.toString();
   // Whether the server saw a signed-in visitor (see app/components/auth-hint.tsx).
   const signedIn = useAuthHint((s) => Boolean(s.userId));
+  // A salary bound the API would refuse stays in the URL and its field, with a
+  // message there, but is left out of the search. Sent, it made the whole
+  // search a 400 that read as "Search is unavailable".
+  const usableParams = new URLSearchParams(searchParams);
+  for (const k of SALARY_KEYS) {
+    if (salaryFilterError(usableParams.get(k) ?? '')) usableParams.delete(k);
+  }
   // The search's identity, independent of parameter order or a spelled-out
   // `page=0`; this, not `qs`, is what the query is keyed and fetched by.
-  const searchKey = canonicalSearchString(searchParams);
+  const searchKey = canonicalSearchString(usableParams);
   const getp = (k: string) => searchParams.get(k) ?? '';
   const page = Number(searchParams.get('page') ?? '0') || 0;
 
@@ -93,6 +103,8 @@ export function JobsSearch({
   const [salMax, setSalMax] = useState(getp('salaryMax'));
   const [moreOpen, setMoreOpen] = useState(false);
   const activeMore = MORE_FILTER_KEYS.filter((k) => getp(k)).length;
+  const salMinError = salaryFilterError(salMin);
+  const salMaxError = salaryFilterError(salMax);
 
   // Resync local inputs to the URL when it changes externally (shared link,
   // back/forward, clear). Adjusting state during render — guarded so it can't
@@ -237,6 +249,8 @@ export function JobsSearch({
               min={0}
               placeholder="Min salary"
               aria-label="Minimum salary"
+              aria-invalid={salMinError ? true : undefined}
+              aria-describedby={salMinError ? 'salary-min-error' : undefined}
               value={salMin}
               onChange={(e) => setSalMin(e.target.value)}
             />
@@ -245,10 +259,22 @@ export function JobsSearch({
               min={0}
               placeholder="Max salary"
               aria-label="Maximum salary"
+              aria-invalid={salMaxError ? true : undefined}
+              aria-describedby={salMaxError ? 'salary-max-error' : undefined}
               value={salMax}
               onChange={(e) => setSalMax(e.target.value)}
             />
           </div>
+          {salMinError && (
+            <p id="salary-min-error" role="alert" className="text-danger m-0 text-sm">
+              Minimum salary not applied. {salMinError}
+            </p>
+          )}
+          {salMaxError && (
+            <p id="salary-max-error" role="alert" className="text-danger m-0 text-sm">
+              Maximum salary not applied. {salMaxError}
+            </p>
+          )}
         </div>
         {qs.length > 0 && (
           <Button variant="ghost" size="sm" onClick={() => navigate('')}>

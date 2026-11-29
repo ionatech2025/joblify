@@ -58,3 +58,57 @@ describe('JobsSearch secondary filters', () => {
     expect(screen.getByRole('button', { name: 'More filters (2 on)' })).toBeTruthy();
   });
 });
+
+describe('JobsSearch salary bounds', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('says on the field when a typed salary is out of range', async () => {
+    renderAt('');
+    const min = screen.getByLabelText('Minimum salary');
+    await userEvent.type(min, '2000000001');
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Minimum salary not applied. Use 2,000,000,000 or less.',
+    );
+    expect(min.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('searches without an out-of-range bound from the URL instead of failing', async () => {
+    const nurse = {
+      objectID: 'job-1',
+      slug: 'registered-nurse',
+      title: 'Registered Nurse',
+      description: '',
+      companyName: 'Mulago',
+      companyLogoUrl: null,
+      location: 'Kampala',
+      workMode: 'ONSITE',
+      salaryMin: null,
+      salaryMax: null,
+      salaryCurrency: 'UGX',
+      salaryPeriod: 'YEAR',
+      publishedAt: Date.now(),
+      skills: [],
+    };
+    // The API refuses that bound with a 400, as /api/v1/jobs/search does.
+    const fetchMock = vi.fn(async (url: string) =>
+      url.includes('salaryMin')
+        ? new Response('{"error":"invalid search parameters"}', { status: 400 })
+        : new Response(JSON.stringify({ hits: [nurse], nbHits: 1, page: 0, nbPages: 1 })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    m.qs = 'q=nurse&salaryMin=3000000000';
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <JobsSearch initialQs={canonicalSearchString(m.qs)} initialData={null} />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText(/Registered Nurse|Search is unavailable/);
+    expect(screen.queryByText(/Search is unavailable/)).toBeNull();
+    expect(screen.getByText('Registered Nurse')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Minimum salary not applied. Use 2,000,000,000 or less.',
+    );
+  });
+});

@@ -64,7 +64,7 @@ Server Action mutates job_posts ──┐
                           (on failure: log + cron will re-pick-up)
 ```
 
-The 15-minute cron at `/api/v1/cron/algolia-reconcile` re-scans `job_posts` updated in the last 30 minutes and re-pushes — covers any transient Algolia failure that the inline call didn't recover from.
+The cron at `/api/v1/cron/algolia-reconcile` runs daily. It re-pushes `job_posts` updated within its window (26 hours by default, `RECONCILE_WINDOW_MINUTES`), which covers any transient Algolia failure that the inline call did not recover from. It also re-syncs jobs whose application deadline passed within the window. Closing on a deadline writes no row, and the sync deletes a closed job from the index. A closed job can stay in Algolia for up to one cron interval.
 
 V1.5 should add an explicit `index_outbox` table for stronger guarantees. The cron approach is fine while volume is low.
 
@@ -143,11 +143,19 @@ At 10k MAU + 1k JDs daily, expect ~$40–80/mo. At 100k MAU, ~$200–400/mo.
 - **Tune ranking**: A/B test in Algolia dashboard. Don't change `lib/search/ranking.ts` weights without telemetry to back the move.
 - **Synonyms**: add via the Algolia dashboard, not in code. They live with the index.
 
+## Filters
+
+`lib/search/jobs.ts` `searchJobs` serves both the route and the `/jobs` server render. Every filter applies together (AND): the keyword, location, work mode, job type, experience level and the salary bounds. One gap remains on Algolia: it sends no location text, only `aroundLatLngViaIP`, so there "location" means near the visitor.
+
+- **Salary bounds** are annual amounts from 0 to 2,000,000,000, decimals allowed (`SALARY_FILTER_MAX`). Stored salaries are 32-bit integers, so a larger bound cannot be compared in Postgres. The route answers 400 outside that range. `/jobs` checks each bound with `salaryFilterError` first, shows a message under the salary fields, and searches without a bound it refuses.
+- **Pay periods** are compared on annual pay: Algolia on `salaryAnnualMin`/`salaryAnnualMax`, the fallback by dividing the bound by each period's factor (`lib/search/salary.ts`).
+- **Currencies** are not converted. A bound of 50,000 meant as shillings also matches a USD job paying more than 50,000 a year.
+- **Closed jobs** are excluded from the results, the count and the pages. A job stays open through its whole deadline day in UTC (`lib/jobs/deadline.ts`).
+- **Highest salary** on the fallback orders by `salaryMax`, then `salaryMin`, with jobs without a salary last. It compares stored figures, so mixed pay periods are not strictly ordered there.
+
 ## Fallback strategy
 
-If Algolia is down, the `/api/v1/jobs/search` Route Handler returns a 502. Client surfaces an error message ("Search is temporarily unavailable"). The cached JD pages (`/jobs/[slug]`) and direct URLs still work via Postgres. Browse by company (`/companies/[slug]`) still works.
-
-A future enhancement: degrade to Postgres FTS via the `tsv` column when Algolia returns 5xx — but only if availability becomes a real problem. Build plan SLO is high enough that the fallback isn't worth maintaining yet.
+If Algolia is unconfigured or fails, `searchJobs` runs the same search against Postgres with Prisma: substring matching on the title, the description and the company name. Production runs this path today, because it has no Algolia keys. The route returns a 502 only when Postgres fails too, and `/jobs` then shows "Search is unavailable right now". The cached JD pages (`/jobs/[slug]`) and company pages (`/companies/[slug]`) do not depend on search.
 
 ## Skills index
 
