@@ -3,10 +3,11 @@
 import { Suspense, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { SignIn, SignUp, UserButton } from '@clerk/nextjs';
-import { useAuth } from '@clerk/clerk-react';
+import { ClerkFailed, useAuth } from '@clerk/clerk-react';
 import { useClerkSlots, type ClerkSlotEntry } from '@/lib/stores/clerk-slots';
 import { clearDraftsOnSignOut } from '@/lib/stores/clear-drafts';
 import { ClerkClientProvider } from './clerk-provider';
+import { ClerkLoadFailed } from './clerk-slot';
 
 // The part of the Clerk integration that actually imports Clerk's React SDK and
 // its components. Loaded only through clerk-host.tsx, and only once a slot has
@@ -60,6 +61,10 @@ export default function ClerkRuntime() {
   return (
     <ClerkClientProvider>
       <ReadySignal />
+      {/* clerk-react renders this when clerk-js could not be downloaded. */}
+      <ClerkFailed>
+        <ClerkLoadFailed />
+      </ClerkFailed>
       <SignOutClearsDrafts />
       {/* A widget that suspends must not take the page's root with it. */}
       <Suspense fallback={null}>

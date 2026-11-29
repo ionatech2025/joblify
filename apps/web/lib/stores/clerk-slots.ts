@@ -44,14 +44,18 @@ type ClerkSlotsState = {
   started: boolean;
   /** clerk-js has finished loading; slots may drop their placeholder. */
   ready: boolean;
+  /** clerk-js, or the chunk that loads it, failed; it will not become ready. */
+  failed: boolean;
   register: (entry: ClerkSlotEntry) => () => void;
   setReady: (ready: boolean) => void;
+  setFailed: () => void;
 };
 
 export const useClerkSlots = create<ClerkSlotsState>()((set) => ({
   slots: [],
   started: false,
   ready: false,
+  failed: false,
   register: (entry) => {
     set((s) => ({
       started: true,
@@ -61,4 +65,5 @@ export const useClerkSlots = create<ClerkSlotsState>()((set) => ({
     return () => set((s) => ({ slots: s.slots.filter((x) => x.id !== entry.id) }));
   },
   setReady: (ready) => set({ ready }),
+  setFailed: () => set({ failed: true }),
 }));

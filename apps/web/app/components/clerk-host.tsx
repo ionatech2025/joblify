@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { IslandBoundary } from '@/app/components/island-boundary';
+import { ClerkLoadFailed } from '@/app/components/clerk-slot';
 import { useClerkSlots } from '@/lib/stores/clerk-slots';
 
 // Clerk's browser SDK, on demand.
@@ -39,9 +40,10 @@ export function ClerkHost() {
   // that has since replaced it under an open tab. That must cost the avatar menu
   // (the slots keep their placeholders), not the page: a chunk error with no
   // boundary of its own reaches the root error page, which is a far worse
-  // outcome than the one widget it was fetched for.
+  // outcome than the one widget it was fetched for. The sign-in and sign-up
+  // placeholders say it failed, since there the widget is the page.
   return (
-    <IslandBoundary fallback={null}>
+    <IslandBoundary fallback={<ClerkLoadFailed />}>
       <ClerkRuntime />
     </IslandBoundary>
   );

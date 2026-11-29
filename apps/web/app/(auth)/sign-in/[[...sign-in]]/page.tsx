@@ -1,4 +1,4 @@
-import { AuthFormSkeleton } from '@/app/(auth)/auth-form-skeleton';
+import { AuthFormFallback } from '@/app/(auth)/auth-form-fallback';
 import { ClerkSlot } from '@/app/components/clerk-slot';
 
 export const metadata = {
@@ -17,7 +17,7 @@ export default function SignInPage() {
         signUpUrl: '/sign-up',
         fallbackRedirectUrl: '/dashboard',
       }}
-      fallback={<AuthFormSkeleton />}
+      fallback={<AuthFormFallback flow="sign-in" />}
     />
   );
 }
