@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-11-29 — Account and privacy integrity
+
+- **Hiring needs its own account:** the employer setup form no longer turns an admin, or a
+  jobseeker who has a profile, into a company. Both see a message to hire from a separate account,
+  so a jobseeker keeps their applications page and an admin keeps the console. A new account with
+  no jobseeker profile can still set up a company.
+- **Deleted jobseekers leave employers at once:** they drop off applicant boards straight away,
+  companies can no longer download their résumés, and a status change on their applications is
+  refused, so nothing more is emailed to them or seats them in a chat. The 30-day retention sweep
+  is unchanged.
+- **Résumé uploads:** a file whose row fails to save is deleted from storage instead of being left
+  where no erasure could reach it, and a failed registration no longer uploads a second copy. The
+  "up to 10 résumés" message now reaches the user in production.
+- **Profile drafts:** a draft typed against an older save (for example on another device) is
+  discarded instead of being restored over the newer profile.
+- **Recruiter notes:** the board says the candidate can get a copy of the notes if they request
+  their data, instead of calling them private. The data export still includes them.
+- **Profile visibility:** the control names everyone who can see a private profile (companies you
+  apply to, subscribe to, or accept an invitation from) and where a public one is listed.
+- **Portfolio link:** only http(s) addresses are accepted, through the `httpUrl` helper now shared
+  from `lib/validation/http-url.ts`.
+- **Cookie settings:** a footer control reopens the consent banner, so analytics consent can be
+  withdrawn; withdrawing reloads the page so analytics and session replay stop. The banner closes
+  even when the browser refuses localStorage.
+
 ## 2026-11-26 — Chat integrity and scam containment
 
 - **Only the employer sends interview details:** in a chat, "Interview details" and "Material"

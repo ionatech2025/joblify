@@ -53,14 +53,17 @@ chat memberships, chat messages sent, job views tied to the account, and audit e
 Rate-limited to 2/day. For a company it contains the company's own data, not its applicants'.
 
 Résumé files are served only by `GET /api/v1/resumes/[id]/file` — owner, or a company holding a
-live application that used that résumé; everyone else gets 404.
+live application that used that résumé while the owner's account exists; everyone else gets 404.
 
 ### Article 17 — erasure
 
 `/account/delete` → `deleteMyAccount` (`app/actions/account.ts`):
 
 1. Soft-deletes the user and switches the digest off; **a company's job postings are archived in the
-   same transaction**, so they leave the public site, sitemap and search immediately.
+   same transaction**, so they leave the public site, sitemap and search immediately. A jobseeker
+   leaves employers' applicant boards and the talent directory at once, companies can no longer
+   download their résumés, and a status change on their applications is refused, so nothing more
+   is emailed to them or seats them in a chat.
 2. Deletes the Clerk user (revokes sessions) and de-indexes the postings from Algolia.
 3. After 30 days the retention sweep (`workflows/retention.workflow.ts`) deletes the stored
    **files first** (résumés, generated CVs, logo), then the database rows. A user whose files could
@@ -157,6 +160,8 @@ Defined in `workflows/retention.workflow.ts` (daily 02:00 UTC, idempotent):
 
 `app/components/cookie-banner.tsx`: "Accept all" / "Necessary only", symmetric. Choice is a
 `joblify_consent` cookie plus a mirror on `User.consentJson` when signed in (`/api/v1/consent`).
+"Cookie settings" in the footer reopens the banner; changing "Accept all" to "Necessary only"
+reloads the page so the scripts below stop.
 
 | Thing                             | Before consent                        | After "Accept all"  |
 | --------------------------------- | ------------------------------------- | ------------------- |

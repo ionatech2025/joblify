@@ -239,7 +239,7 @@ logo path (≤ 2 MB). In **production** neither falls back to inline `data:` sto
 configured they return an expected failure. (`data:` locators remain for local development only.)
 
 Reading: résumés are served only by `GET /api/v1/resumes/[id]/file` (owner, or a company with a live
-application that used it), as an attachment. The storage locator never leaves the server.
+application that used it while the owner's account exists), as an attachment. The storage locator never leaves the server.
 
 Deleting: a résumé no application references is erased (file, then row) immediately; otherwise it is
 hidden from its owner and removed by the retention sweep once the applications are gone. If the store

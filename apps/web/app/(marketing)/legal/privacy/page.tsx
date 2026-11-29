@@ -86,7 +86,10 @@ export default function PrivacyPage() {
         <h2>How long we keep it</h2>
         <ul>
           <li>Active accounts: kept while the account is active.</li>
-          <li>Deleted accounts: removed after 30 days, including your stored résumés and logo.</li>
+          <li>
+            Deleted accounts: employers stop seeing your applications and résumés at once; the data
+            is removed after 30 days, including your stored résumés and logo.
+          </li>
           <li>
             Résumés you delete: removed immediately — unless an employer has already received it
             with an application, in which case it is hidden from you and removed when those
