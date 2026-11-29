@@ -288,6 +288,7 @@ describe('resolveJobReport', () => {
       companyId: 'company1',
       deletedAt: null as Date | null,
       applications: [{ jobSeekerId: 'seeker1' }, { jobSeekerId: 'seeker2' }],
+      company: { companyProfile: { id: PROFILE_ID, companyName: 'Acme Inc' } },
     },
   };
 
@@ -368,6 +369,70 @@ describe('resolveJobReport', () => {
     const { payload } = m.notifCreate.mock.calls[0]![0].data;
     expect(payload.message).toContain('Quick money job');
     expect(payload.message).toContain('Reason: Asks applicants for a registration fee');
+  });
+
+  it('leaves the company verified unless the admin asks to revoke it', async () => {
+    await resolveJobReport('rep1', { outcome: 'ACTIONED', reason: 'Scam' });
+    expect(m.profileUpdateMany).not.toHaveBeenCalled();
+    expect(m.jobUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it('can also revoke the company: its other jobs come down and their applicants are warned', async () => {
+    m.jobFindMany.mockResolvedValue([
+      { id: 'job2', title: 'Data entry from home', applications: [{ jobSeekerId: 'seeker3' }] },
+    ]);
+    const res = await resolveJobReport('rep1', {
+      outcome: 'ACTIONED',
+      reason: 'Asks applicants for a registration fee',
+      revokeCompany: true,
+    });
+    expect(res).toEqual({ ok: true, data: undefined });
+    expect(m.jobUpdate).toHaveBeenCalledWith({
+      where: { id: 'job1' },
+      data: { status: 'ARCHIVED', deletedAt: expect.any(Date) },
+    });
+    expect(m.profileUpdateMany).toHaveBeenCalledWith({
+      where: { id: PROFILE_ID, verificationStatus: 'VERIFIED' },
+      data: {
+        verificationStatus: 'REJECTED',
+        rejectionReason: 'Asks applicants for a registration fee',
+        reviewedAt: expect.any(Date),
+      },
+    });
+    expect(m.jobUpdateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['job2'] } },
+      data: { status: 'ARCHIVED' },
+    });
+    const warned = m.notifCreateMany.mock.calls.flatMap(([{ data }]) =>
+      data.map((n: { userId: string }) => n.userId),
+    );
+    expect(warned).toEqual(['seeker1', 'seeker2', 'seeker3']);
+    const companyNotices = m.notifCreate.mock.calls.map(([{ data }]) => data.payload.message);
+    expect(companyNotices).toEqual([
+      expect.stringContaining('"Quick money job" was removed'),
+      expect.stringContaining('Acme Inc is no longer verified'),
+    ]);
+    expect(m.auditMeta.map((a) => (a as { action: string }).action).sort()).toEqual([
+      'COMPANY_VERIFICATION_REVOKED',
+      'JOB_REPORT_RESOLVED',
+    ]);
+    expect(m.updateTag).toHaveBeenCalledWith('company:company1');
+    expect(m.updateTag).toHaveBeenCalledWith('job:job2');
+    for (const fn of m.afterCallbacks) await fn();
+    expect(m.reindexJob).toHaveBeenCalledWith('job1');
+    expect(m.reindexJob).toHaveBeenCalledWith('job2');
+  });
+
+  it('refuses the whole decision when the company stopped being verified since the queue loaded', async () => {
+    m.profileUpdateMany.mockResolvedValue({ count: 0 });
+    const res = await resolveJobReport('rep1', {
+      outcome: 'ACTIONED',
+      reason: 'Scam',
+      revokeCompany: true,
+    });
+    expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/company changed/i) });
+    expect(m.updateTag).not.toHaveBeenCalled();
+    expect(m.afterCallbacks).toHaveLength(0);
   });
 
   it('DISMISSED closes only that report and leaves the job alone', async () => {
