@@ -73,7 +73,10 @@ application; then it is hidden from the owner and removed once those application
 ### Article 16 / 21
 
 Rectification: `/jobseeker/profile`. Objection / consent withdrawal: notification settings, the
-cookie banner, or the unsubscribe link. Nothing in the product makes a solely automated decision
+cookie banner (reopened from "Cookie settings" in every page footer), or the unsubscribe link.
+Withdrawing analytics consent reloads the page, because Vercel Analytics, Speed Insights and the
+Sentry replay recorder cannot be unloaded once they have run; the reloaded page starts without
+them. Nothing in the product makes a solely automated decision
 (next section), so Art. 22 rights are exercised by writing to the privacy contact for human review.
 
 ## Automated processing in hiring (AI)

@@ -21,6 +21,7 @@ let toastSeq = 0;
 type UiState = {
   // Ephemeral
   isMobileMenuOpen: boolean;
+  /** Reopened from "Cookie settings"; the banner also shows while no choice is stored. */
   isCookieBannerOpen: boolean;
   isCommandPaletteOpen: boolean;
   toasts: Toast[];
@@ -52,7 +53,7 @@ export const useUiStore = create<UiState>()(
   persist(
     (set) => ({
       isMobileMenuOpen: false,
-      isCookieBannerOpen: true,
+      isCookieBannerOpen: false,
       isCommandPaletteOpen: false,
       toasts: [],
       theme: 'system',

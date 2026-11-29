@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useUiStore } from '@/lib/stores/ui';
 import { useHydrated } from '@/lib/use-hydrated';
 
@@ -10,57 +10,76 @@ import { useHydrated } from '@/lib/use-hydrated';
 // and mirrored to User.consentJson via /api/v1/consent when signed in.
 // <AnalyticsGate> in app/layout.tsx only mounts Analytics/SpeedInsights when the
 // cookie is 'all', so nothing analytics-related loads before consent.
+// "Cookie settings" in the footer reopens it, so consent can be withdrawn.
 
-type ConsentChoice = 'all' | 'necessary' | null;
+type ConsentChoice = 'all' | 'necessary';
 
 // localStorage throws rather than returning null in some privacy modes, and
 // this one is read during render, where a throw would take the page with it.
+// The cookie holds the same choice, so it answers when storage cannot.
 function storedConsent(): string | null {
   try {
-    return localStorage.getItem('joblify.consent');
+    const stored = localStorage.getItem('joblify.consent');
+    if (stored) return stored;
   } catch {
-    return null;
+    // fall through to the cookie
   }
+  return /(?:^|; )joblify_consent=(all|necessary)(?:;|$)/.exec(document.cookie)?.[1] ?? null;
 }
 
 export function CookieBanner() {
   const hydrated = useHydrated();
-  const isOpen = useUiStore((s) => s.isCookieBannerOpen);
+  const reopened = useUiStore((s) => s.isCookieBannerOpen);
   const setOpen = useUiStore((s) => s.setCookieBannerOpen);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (storedConsent()) setOpen(false);
-  }, [setOpen]);
+  // Hides the banner even where neither storage nor the cookie can be written.
+  const [dismissed, setDismissed] = useState(false);
 
   function decide(choice: ConsentChoice) {
-    const value = choice ?? 'necessary';
-    localStorage.setItem('joblify.consent', value);
+    const previous = storedConsent();
+    try {
+      localStorage.setItem('joblify.consent', choice);
+    } catch {
+      // The cookie below records the choice on its own.
+    }
     // Cookie so <AnalyticsGate> and the server can read the choice.
-    document.cookie = `joblify_consent=${value}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+    document.cookie = `joblify_consent=${choice}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
     // Let the analytics gate re-evaluate without a reload.
     window.dispatchEvent(new Event('joblify:consent'));
-    // Best-effort compliance mirror — no-op when signed out.
+    // Best-effort compliance mirror — no-op when signed out. keepalive lets it
+    // finish through the reload below.
     void fetch('/api/v1/consent', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ analytics: value === 'all' }),
+      body: JSON.stringify({ analytics: choice === 'all' }),
+      keepalive: true,
     }).catch(() => {});
-    setOpen(false);
+    setDismissed(true);
+    // Analytics and the replay recorder cannot be unloaded once they have run,
+    // so a withdrawal reloads the page, which then starts without them.
+    if (previous === 'all' && choice !== 'all') location.reload();
+    // Last, and only after a reopen: the store persists to localStorage, so
+    // this write throws where storage does.
+    if (reopened) setOpen(false);
   }
 
-  // isCookieBannerOpen is an ephemeral store slice that starts true, so the
-  // banner used to be baked into the prerendered shell and shown to everyone —
-  // including people who answered it months ago — until the effect above closed
-  // it again. That is a visible flash on every cold load, and onboarding is
-  // four cold loads. Gating on hydration keeps it out of the shell entirely.
-  //
-  // The stored value is also read synchronously here rather than trusting the
-  // effect to have landed first: one frame of banner is exactly what this
-  // removes.
-  if (!hydrated || !isOpen || storedConsent()) return null;
+  // Kept out of the prerendered shell: it used to be baked in and shown to
+  // everyone, including people who answered it months ago, until an effect
+  // closed it again. That is a visible flash on every cold load, and
+  // onboarding is four cold loads. The stored choice is read synchronously
+  // here for the same reason. `reopened` is the footer's "Cookie settings".
+  if (!hydrated || (!reopened && (dismissed || storedConsent()))) return null;
 
   return <Banner decide={decide} />;
+}
+
+/** Footer control that brings the banner back so a choice can be changed. */
+export function CookieSettingsButton({ className }: { className?: string }) {
+  const setOpen = useUiStore((s) => s.setCookieBannerOpen);
+  return (
+    <button type="button" className={className} onClick={() => setOpen(true)}>
+      Cookie settings
+    </button>
+  );
 }
 
 function Banner({ decide }: { decide: (choice: ConsentChoice) => void }) {
