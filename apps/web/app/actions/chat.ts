@@ -314,10 +314,24 @@ export async function sendChatMessage(
   const membership = await db.chatParticipant.findUnique({
     where: { chatAreaId_userId: { chatAreaId, userId: user.id } },
     select: {
-      chatArea: { select: { companyId: true, jobPost: { select: { deletedAt: true } } } },
+      chatArea: {
+        select: {
+          companyId: true,
+          company: { select: { companyProfile: { select: { verificationStatus: true } } } },
+          jobPost: { select: { deletedAt: true } },
+        },
+      },
     },
   });
   if (!membership) return { ok: false, error: 'You no longer have access to this chat.' };
+  // A company only reaches chat once verified, so an unverified owner means an
+  // admin revoked it: the whole room closes, as for a removed job.
+  if (membership.chatArea.company.companyProfile?.verificationStatus !== 'VERIFIED') {
+    return {
+      ok: false,
+      error: 'This employer is no longer verified, so this chat is closed to new messages.',
+    };
+  }
   // The job was removed, by a moderator or its company: its room stays readable
   // but nobody posts in it, so a company removed for fraud cannot keep working
   // the shortlist here.

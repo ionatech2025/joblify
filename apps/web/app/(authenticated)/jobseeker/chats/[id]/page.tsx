@@ -25,7 +25,11 @@ export default async function JobseekerChatAreaPage({ params }: { params: Params
     include: {
       chatArea: {
         include: {
-          company: { select: { companyProfile: { select: { companyName: true, slug: true } } } },
+          company: {
+            select: {
+              companyProfile: { select: { companyName: true, slug: true, verificationStatus: true } },
+            },
+          },
           jobPost: {
             select: {
               title: true,
@@ -53,6 +57,7 @@ export default async function JobseekerChatAreaPage({ params }: { params: Params
   const companyName = area.company.companyProfile?.companyName ?? 'Company';
   const companySlug = area.company.companyProfile?.slug ?? null;
   const jobRemoved = Boolean(area.jobPost?.deletedAt);
+  const employerRevoked = area.company.companyProfile?.verificationStatus !== 'VERIFIED';
   const initial = toChatMessages(area.messages, {
     userId: user.id,
     companyId: area.companyId,
@@ -89,7 +94,18 @@ export default async function JobseekerChatAreaPage({ params }: { params: Params
         </section>
 
         <section>
-          {jobRemoved && (
+          {employerRevoked ? (
+            <div
+              role="note"
+              className="text-warn bg-warn-subtle rounded-card border-warn/25 mb-3 border px-4 py-3 text-sm"
+            >
+              <p className="m-0 font-semibold">This employer is no longer verified on Joblify.</p>
+              <p className="m-0 mt-1">
+                They can no longer message you here. Do not send money or personal documents to
+                anyone who contacts you about them.
+              </p>
+            </div>
+          ) : jobRemoved ? (
             <div
               role="note"
               className="text-warn bg-warn-subtle rounded-card border-warn/25 mb-3 border px-4 py-3 text-sm"
@@ -106,9 +122,9 @@ export default async function JobseekerChatAreaPage({ params }: { params: Params
                 <p className="m-0">This job was removed, so this chat is closed to new messages.</p>
               )}
             </div>
-          )}
+          ) : null}
           <ChatThreadLive chatAreaId={area.id} currentUserId={user.id} initial={initial} />
-          {!jobRemoved && <ChatComposer chatAreaId={area.id} />}
+          {!jobRemoved && !employerRevoked && <ChatComposer chatAreaId={area.id} />}
         </section>
 
         <aside className="o-sheet flex flex-col gap-4 p-3.5">
