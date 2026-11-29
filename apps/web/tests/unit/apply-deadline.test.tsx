@@ -136,6 +136,40 @@ describe('job detail page', () => {
     m.jobFindUnique.mockResolvedValue(job(FUTURE));
     expect(await page()).not.toContain('Verified employer');
   });
+
+  // Regulators tell jobseekers to check the employer independently and to
+  // refuse any fee, so the posting links to the company and says so by Apply.
+  it('links a verified employer to its company page', async () => {
+    const verified = job(FUTURE);
+    verified.company.companyProfile = {
+      companyName: 'Acme',
+      verificationStatus: 'VERIFIED',
+      slug: 'acme',
+    } as typeof verified.company.companyProfile;
+    m.jobFindUnique.mockResolvedValue(verified);
+    expect(await page()).toMatch(/<a [^>]*href="\/companies\/acme"[^>]*>Acme<\/a>/);
+  });
+
+  it('does not link an employer whose company page is not public', async () => {
+    const pending = job(FUTURE);
+    pending.company.companyProfile = {
+      companyName: 'Acme',
+      verificationStatus: 'PENDING',
+      slug: 'acme',
+    } as typeof pending.company.companyProfile;
+    m.jobFindUnique.mockResolvedValue(pending);
+    expect(await page()).not.toContain('href="/companies/acme"');
+  });
+
+  it('says next to Apply that employers never ask for payment, and points to the report control', async () => {
+    m.jobFindUnique.mockResolvedValue(job(FUTURE));
+    const out = await page();
+    const safety = out.indexOf(
+      'Joblify employers never ask you to pay to apply or for an interview.',
+    );
+    expect(safety).toBeGreaterThan(out.indexOf('Sign in to apply'));
+    expect(safety).toBeLessThan(out.indexOf('Report this job'));
+  });
 });
 
 describe('ApplyPanel', () => {

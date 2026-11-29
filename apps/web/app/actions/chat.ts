@@ -170,8 +170,27 @@ export async function addChatParticipant(
     select: { id: true, jobSeekerProfile: { select: { profileType: true } } },
   });
   if (!seeker) return fail('Job seeker not found.');
-  if (area.kind === 'VIRTUAL_INTERN' && seeker.jobSeekerProfile?.profileType !== 'VIRTUAL_INTERN') {
-    return fail('Only virtual-intern profiles can join a virtual-intern chat area.');
+  if (area.kind === 'VIRTUAL_INTERN') {
+    if (seeker.jobSeekerProfile?.profileType !== 'VIRTUAL_INTERN') {
+      return fail('Only virtual-intern profiles can join a virtual-intern chat area.');
+    }
+    // Subscribing is the seeker's consent to hear from the company as an
+    // intern; without it, any public profile could be seated in a group chat.
+    const subscribed = await db.companySubscription.findUnique({
+      where: {
+        companyId_jobSeekerId_profileType: {
+          companyId: user.id,
+          jobSeekerId: seeker.id,
+          profileType: 'VIRTUAL_INTERN',
+        },
+      },
+      select: { id: true },
+    });
+    if (!subscribed) {
+      return fail(
+        'Only virtual interns who subscribe to your company can join its virtual-intern chat.',
+      );
+    }
   }
   if (area.kind === 'JOB') {
     const seat =
@@ -268,14 +287,18 @@ export type SendMessageResult = { ok: true } | { ok: false; error: string };
 
 // Post a message into a chat area the caller belongs to. MATERIAL carries an
 // attachment link; INTERVIEW_DETAILS flags interview logistics (flowchart:
-// "share material, orient & communicate interview details"). Individual
-// messages are not audited — like recruiter notes, the content is sensitive
-// and the volume is high.
+// "share material, orient & communicate interview details"). Only the area's
+// company may send those two: a job chat holds every shortlisted candidate, and
+// a candidate who could send them could pose as the employer to the rest.
+// Individual messages are not audited — like recruiter notes, the content is
+// sensitive and the volume is high.
 //
-// Expected failures (rate limit, validation) return { ok: false } rather than
-// throwing; unexpected ones (auth, DB) still throw. The prevState parameter
-// exists so the composer can bind chatAreaId and hand the rest straight to
-// useActionState.
+// Expected failures (rate limit, validation, a seat that is gone, a removed
+// job) return { ok: false } rather than throwing; unexpected ones (auth, DB)
+// still throw. A lost seat is expected because rejection, withdrawal and
+// leaving all remove it, and a thrown error reaches the composer redacted.
+// The prevState parameter exists so the composer can bind chatAreaId and hand
+// the rest straight to useActionState.
 export async function sendChatMessage(
   chatAreaId: string,
   _prevState: SendMessageResult | null,
@@ -290,9 +313,17 @@ export async function sendChatMessage(
 
   const membership = await db.chatParticipant.findUnique({
     where: { chatAreaId_userId: { chatAreaId, userId: user.id } },
-    select: { chatAreaId: true },
+    select: {
+      chatArea: { select: { companyId: true, jobPost: { select: { deletedAt: true } } } },
+    },
   });
-  if (!membership) throw new AuthError('FORBIDDEN');
+  if (!membership) return { ok: false, error: 'You no longer have access to this chat.' };
+  // The job was removed, by a moderator or its company: its room stays readable
+  // but nobody posts in it, so a company removed for fraud cannot keep working
+  // the shortlist here.
+  if (membership.chatArea.jobPost?.deletedAt) {
+    return { ok: false, error: 'This job was removed, so this chat is closed to new messages.' };
+  }
 
   const parsed = MessageSchema.safeParse({
     body: formData.get('body'),
@@ -301,6 +332,9 @@ export async function sendChatMessage(
   });
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? 'That message cannot be sent.' };
+  }
+  if (parsed.data.kind !== 'TEXT' && user.id !== membership.chatArea.companyId) {
+    return { ok: false, error: 'Only the employer can send interview details or materials.' };
   }
 
   await db.$transaction([
@@ -321,4 +355,35 @@ export async function sendChatMessage(
   // reasoning as the audit-trail exemption noted above.
   logger.info({ chatAreaId, senderId: user.id, kind: parsed.data.kind }, 'chat message sent');
   return { ok: true };
+}
+
+// A job seeker leaves a chat area: only their own seat goes, and the messages
+// they posted stay. Leaving twice changes nothing. A company can still re-add a
+// candidate who stays shortlisted, or a virtual intern who still subscribes.
+export async function leaveChat(chatAreaId: string): Promise<void> {
+  const user = await requireRole('JOB_SEEKER');
+  const id = z.string().uuid().parse(chatAreaId);
+
+  try {
+    await withAudit(
+      await auditCtx(user.id),
+      {
+        action: 'CHAT_PARTICIPANT_REMOVED',
+        entity: 'chat_area',
+        entityId: id,
+        after: () => ({ userId: user.id }),
+      },
+      async (tx) => {
+        const { count } = await tx.chatParticipant.deleteMany({
+          where: { chatAreaId: id, userId: user.id },
+        });
+        // Roll back the audit row: there was no seat to remove.
+        if (count === 0) throw new NoChatSeatError();
+      },
+    );
+  } catch (err) {
+    if (!(err instanceof NoChatSeatError)) throw err;
+  }
+
+  redirect('/jobseeker/chats');
 }

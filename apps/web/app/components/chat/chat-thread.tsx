@@ -10,6 +10,7 @@ export type ChatThreadMessage = {
   id: string;
   senderId: string;
   senderName: string;
+  employerName: string | null;
   kind: ChatMessageKind;
   body: string;
   attachmentUrl: string | null;
@@ -55,6 +56,11 @@ export function ChatThread({
                       className={`m-0 text-xs font-medium ${own ? 'text-ink-fg/90' : 'text-fg-subtle'}`}
                     >
                       {own ? 'You' : m.senderName}
+                      {m.employerName && (
+                        <Badge tone="info" className="ml-2">
+                          Employer · {m.employerName}
+                        </Badge>
+                      )}
                       {badge && (
                         <Badge tone={badge.tone} className="ml-2">
                           {badge.label}

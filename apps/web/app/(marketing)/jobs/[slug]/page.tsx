@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
@@ -102,7 +103,17 @@ async function JobDetailBody({ slug }: { slug: string }) {
       <AmbientBand>
         <header className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
           <p className="eyebrow m-0 mb-3">
-            {job.company.companyProfile?.companyName ?? 'Open role'}
+            {/* The company page exists only for a verified company. */}
+            {job.company.companyProfile?.verificationStatus === 'VERIFIED' ? (
+              <Link
+                href={`/companies/${job.company.companyProfile.slug}`}
+                className="underline underline-offset-2"
+              >
+                {job.company.companyProfile.companyName}
+              </Link>
+            ) : (
+              (job.company.companyProfile?.companyName ?? 'Open role')
+            )}
           </p>
           <div className="flex flex-wrap items-center gap-4">
             {job.company.companyProfile?.logoUrl && (
@@ -223,7 +234,16 @@ async function JobDetailBody({ slug }: { slug: string }) {
                 <ApplyPanel jobId={job.id} slug={job.slug} deadline={job.applicationDeadline} />
               </Suspense>
             </Card>
-            <ReportJob jobPostId={job.id} />
+            <div className="mt-6">
+              <p className="m-0 flex gap-1.5 text-sm text-fg-muted">
+                <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-brand" />
+                <span>
+                  Joblify employers never ask you to pay to apply or for an interview. If this one
+                  does, report it.
+                </span>
+              </p>
+              <ReportJob jobPostId={job.id} />
+            </div>
           </aside>
         </div>
 

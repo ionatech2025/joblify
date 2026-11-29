@@ -47,7 +47,7 @@ export function ReportJob({ jobPostId }: { jobPostId: string }) {
   }
 
   return (
-    <div className="mt-6">
+    <div className="mt-2">
       <button
         type="button"
         aria-expanded={open}

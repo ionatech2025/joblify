@@ -47,7 +47,7 @@ export function InviteButtons({
 
   return (
     <>
-      {profileType === 'VIRTUAL_INTERN' && (
+      {profileType === 'VIRTUAL_INTERN' && subscribed && (
         <Button
           type="button"
           variant="secondary"

@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-11-26 — Chat integrity and scam containment
+
+- **Only the employer sends interview details:** in a chat, "Interview details" and "Material"
+  messages come only from the company that owns the chat. A candidate's composer no longer offers
+  them, and the server refuses them. Every company message carries an "Employer · <company>"
+  marker, so a candidate who renames themselves "Acme HR" still reads as a candidate.
+- **Candidates are anonymous to each other:** a job chat holds every shortlisted candidate, and
+  each now sees the others as "Candidate", in the page and in the poll. The company still sees
+  names.
+- **A removed job closes its chat:** nobody can post in the chat of a job whose posting was
+  removed, so a company removed for fraud cannot keep messaging the shortlist. The candidate's
+  chat page says so. It names a safety review only when a report on the job was upheld.
+- **Leave a chat:** a candidate can leave any chat from its page, after a confirm. Only their own
+  seat goes, recorded as the new `CHAT_PARTICIPANT_REMOVED` audit action. A send from a seat that
+  is gone now says "You no longer have access to this chat." instead of blaming the connection.
+- **Virtual-intern chat needs consent:** a company can seat a virtual intern in its chat only if
+  they subscribe to it as one. The talent directory's "Add to VI chat" shows only for them.
+- **No re-invite after a no:** a company cannot invite a seeker again for 30 days after the seeker
+  declined its last invitation, and is told from which date it can.
+- **Job shares are limited:** a company can share 30 jobs a day (`shareJobLimit`), only with a
+  public profile or one of its subscribers, and the same job only once per seeker.
+- **Job page:** the employer's name links to its company page when the company is verified, and
+  one line by Apply says Joblify employers never ask you to pay to apply or for an interview,
+  above the existing report control.
+
 ## 2026-11-26 — Job search filters, counts and salary sort give correct results
 
 - **Salary keeps the keyword:** a salary bound no longer drops the search terms. A search for

@@ -24,6 +24,7 @@ const m = vi.hoisted(() => {
     chatPartFindUnique: vi.fn(),
     chatPartCreate: vi.fn(),
     appFindFirst: vi.fn(),
+    subFindUnique: vi.fn(),
     chatMessageCreate: vi.fn(),
     userFindFirst: vi.fn(),
     companyProfileFindUnique: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock('@/lib/auth', () => ({
 
 vi.mock('@/lib/ratelimit', () => ({
   chatMessageLimit: m.chatMessageLimit,
+  shareJobLimit: vi.fn().mockResolvedValue({ success: true }),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -64,6 +66,9 @@ vi.mock('@/lib/db', () => ({
     jobApplication: {
       findFirst: m.appFindFirst,
     },
+    companySubscription: {
+      findUnique: m.subFindUnique,
+    },
     user: {
       findFirst: m.userFindFirst,
     },
@@ -75,6 +80,7 @@ vi.mock('@/lib/db', () => ({
     },
     notification: {
       create: m.notifCreate,
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
   },
@@ -119,7 +125,7 @@ describe('Phase 6: Premium & Future Features (Tests 121–133)', () => {
     m.userFindFirst.mockResolvedValue({
       id: USER_ID,
       userType: 'JOB_SEEKER',
-      jobSeekerProfile: { profileType: 'EMPLOYABLE' },
+      jobSeekerProfile: { profileType: 'EMPLOYABLE', visibility: 'PUBLIC' },
     });
     m.companyProfileFindUnique.mockResolvedValue({ companyName: 'Acme Corp' });
     m.jobFindFirst.mockResolvedValue({ id: JOB_ID, slug: 'rust-dev', title: 'Rust Developer' });
@@ -184,7 +190,9 @@ describe('Phase 6: Premium & Future Features (Tests 121–133)', () => {
 
   // 126 Phase 6: Premium & Future Features JOB_UC_13.0 Participate in Job-Specific Chat Area (Premium)
   it('126. A message sent by an accepted applicant appears in the conversation thread and is visible to the company', async () => {
-    m.chatPartFindUnique.mockResolvedValue({ chatAreaId: CHAT_AREA_ID, userId: USER_ID });
+    m.chatPartFindUnique.mockResolvedValue({
+      chatArea: { companyId: 'comp-1', jobPost: { deletedAt: null } },
+    });
     const fd = new FormData();
     fd.set('body', 'Thank you for the update! Looking forward to the interview.');
     const result = await sendChatMessage(CHAT_AREA_ID, null, fd);
@@ -205,7 +213,11 @@ describe('Phase 6: Premium & Future Features (Tests 121–133)', () => {
     m.chatPartFindUnique.mockResolvedValue(null); // not a member
     const fd = new FormData();
     fd.set('body', 'Unauthorized message');
-    await expect(sendChatMessage(CHAT_AREA_ID, null, fd)).rejects.toThrow();
+    await expect(sendChatMessage(CHAT_AREA_ID, null, fd)).resolves.toEqual({
+      ok: false,
+      error: 'You no longer have access to this chat.',
+    });
+    expect(m.chatMessageCreate).not.toHaveBeenCalled();
   });
 
   // 128 Phase 6: Premium & Future Features JOB_UC_13.0 Participate in Job-Specific Chat Area (Premium)
@@ -247,6 +259,7 @@ describe('Phase 6: Premium & Future Features (Tests 121–133)', () => {
       userType: 'JOB_SEEKER',
       jobSeekerProfile: { profileType: 'VIRTUAL_INTERN' },
     });
+    m.subFindUnique.mockResolvedValue({ id: 'sub-1' }); // subscribes to the company as an intern
     await expect(addVirtualInternToChat(USER_ID)).resolves.toEqual({ ok: true, data: undefined });
     expect(m.chatPartCreate).toHaveBeenCalled();
   });

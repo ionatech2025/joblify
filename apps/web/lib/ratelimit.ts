@@ -149,6 +149,9 @@ export const uploadSignLimit: Limiter = makeLimit('upload-sign', 40, '1 h');
 export const postJobLimit: Limiter = makeLimit('post-job', 10, '1 d');
 export const skillRetryLimit: Limiter = makeLimit('skill-retry', 5, '1 d');
 export const inviteLimit: Limiter = makeLimit('invite', 30, '1 d');
+// The same kind of outreach as an invite, in its own bucket so sharing jobs
+// does not use up a company's invitations.
+export const shareJobLimit: Limiter = makeLimit('job-share', 30, '1 d');
 export const chatMessageLimit: Limiter = makeLimit('chat-message', 60, '10 m');
 // The view beacon is unauthenticated and writes two rows per hit. Generous for
 // a person browsing, tight enough that it is not a free write amplifier.

@@ -23,6 +23,7 @@ export default async function CompanyChatAreaPage({ params }: { params: Params }
     where: { id, companyId: user.id },
     include: {
       jobPost: { select: { id: true, title: true } },
+      company: { select: { companyProfile: { select: { companyName: true } } } },
       participants: {
         include: {
           user: {
@@ -49,9 +50,11 @@ export default async function CompanyChatAreaPage({ params }: { params: Params }
 
   const participantIds = new Set(area.participants.map((p) => p.userId));
   const candidates = await getAddableSeekers(area, user.id, participantIds);
-  // A candidate with no name on file still has to be identifiable to the
-  // recruiter reading the thread.
-  const initial = toChatMessages(area.messages, (m) => m.sender.email);
+  const initial = toChatMessages(area.messages, {
+    userId: user.id,
+    companyId: area.companyId,
+    companyName: area.company.companyProfile?.companyName ?? 'Company',
+  });
 
   return (
     <main>
@@ -73,7 +76,7 @@ export default async function CompanyChatAreaPage({ params }: { params: Params }
         </section>
         <section>
           <ChatThreadLive chatAreaId={area.id} currentUserId={user.id} initial={initial} />
-          <ChatComposer chatAreaId={area.id} />
+          <ChatComposer chatAreaId={area.id} asEmployer />
         </section>
 
         <aside className="o-sheet flex flex-col gap-4 p-3.5">

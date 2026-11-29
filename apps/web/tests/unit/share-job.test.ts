@@ -20,6 +20,9 @@ const m = vi.hoisted(() => {
     jobFindFirst: vi.fn(),
     userFindFirst: vi.fn(),
     companyFindUnique: vi.fn(),
+    subFindFirst: vi.fn(),
+    notifFindFirst: vi.fn(),
+    shareJobLimit: vi.fn(),
     notifCreate: vi.fn(),
     updateTag: vi.fn(),
   };
@@ -29,11 +32,14 @@ vi.mock('@/lib/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof AuthModule>();
   return { ...actual, requireRole: m.requireRole, AuthError: m.AuthError };
 });
+vi.mock('@/lib/ratelimit', () => ({ shareJobLimit: m.shareJobLimit }));
 vi.mock('@/lib/db', () => ({
   db: {
     jobPost: { findFirst: m.jobFindFirst },
     user: { findFirst: m.userFindFirst },
     companyProfile: { findUnique: m.companyFindUnique },
+    companySubscription: { findFirst: m.subFindFirst },
+    notification: { findFirst: m.notifFindFirst },
   },
 }));
 vi.mock('@/lib/audit', () => ({
@@ -55,8 +61,11 @@ beforeEach(() => {
     slug: 'senior-rust-engineer',
     title: 'Senior Rust Engineer',
   });
-  m.userFindFirst.mockResolvedValue({ id: 'seeker1' });
+  m.userFindFirst.mockResolvedValue({ id: 'seeker1', jobSeekerProfile: { visibility: 'PUBLIC' } });
   m.companyFindUnique.mockResolvedValue({ companyName: 'Acme' });
+  m.subFindFirst.mockResolvedValue(null);
+  m.notifFindFirst.mockResolvedValue(null);
+  m.shareJobLimit.mockResolvedValue({ success: true });
   m.notifCreate.mockResolvedValue({});
 });
 
@@ -96,6 +105,56 @@ describe('shareJobWithJobseeker', () => {
     expect(notif.payload.jobPostId).toBe(JOB_ID);
     expect(notif.payload.jobSlug).toBe('senior-rust-engineer');
     expect(m.updateTag).toHaveBeenCalledWith('user:seeker1:notifications');
+  });
+});
+
+// A share is a notification that carries the company's verified name, and the
+// seeker cannot mute a company, so sharing must not be a way to flood them.
+describe('shareJobWithJobseeker outreach limits', () => {
+  it('stops at the daily share limit', async () => {
+    m.shareJobLimit.mockResolvedValue({ success: false });
+    expect(await shareJobWithJobseeker(JOB_ID, 'seeker1')).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/limit/i),
+    });
+    expect(m.shareJobLimit).toHaveBeenCalledWith('company1');
+    expect(m.notifCreate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a private profile that does not subscribe to the company', async () => {
+    m.userFindFirst.mockResolvedValue({
+      id: 'seeker1',
+      jobSeekerProfile: { visibility: 'PRIVATE' },
+    });
+    expect(await shareJobWithJobseeker(JOB_ID, 'seeker1')).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/public profile or subscribe/),
+    });
+    expect(m.notifCreate).not.toHaveBeenCalled();
+  });
+
+  it('still shares with a private profile that subscribes to the company', async () => {
+    m.userFindFirst.mockResolvedValue({
+      id: 'seeker1',
+      jobSeekerProfile: { visibility: 'PRIVATE' },
+    });
+    m.subFindFirst.mockResolvedValue({ id: 'sub1' });
+    expect(await shareJobWithJobseeker(JOB_ID, 'seeker1')).toEqual({ ok: true, data: undefined });
+    expect(m.notifCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not notify a seeker again about a job already shared with them', async () => {
+    m.notifFindFirst.mockResolvedValue({ id: 'n1' });
+    expect(await shareJobWithJobseeker(JOB_ID, 'seeker1')).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/already shared/),
+    });
+    expect(m.notifFindFirst.mock.calls[0]![0].where).toEqual({
+      userId: 'seeker1',
+      kind: 'JOB_SHARED',
+      payload: { path: ['jobPostId'], equals: JOB_ID },
+    });
+    expect(m.notifCreate).not.toHaveBeenCalled();
   });
 });
 

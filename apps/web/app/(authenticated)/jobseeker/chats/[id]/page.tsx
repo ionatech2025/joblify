@@ -8,6 +8,7 @@ import { ChatComposer } from '@/app/components/chat/chat-composer';
 import { LATEST_MESSAGES_TAKE, toChatMessages } from '@/app/components/chat/latest-messages';
 import { Breadcrumb, ControlPanel } from '@/app/components/console/control-panel';
 import { Badge } from '@/app/components/ui/badge';
+import { LeaveChatButton } from './leave-chat-button';
 
 export const metadata = { title: 'Chat' };
 
@@ -25,7 +26,16 @@ export default async function JobseekerChatAreaPage({ params }: { params: Params
       chatArea: {
         include: {
           company: { select: { companyProfile: { select: { companyName: true, slug: true } } } },
-          jobPost: { select: { title: true, slug: true } },
+          jobPost: {
+            select: {
+              title: true,
+              slug: true,
+              deletedAt: true,
+              // Only an upheld report may be called a safety review: a company
+              // can also delete its own job.
+              reports: { where: { status: 'ACTIONED' }, select: { id: true }, take: 1 },
+            },
+          },
           // Newest window of the thread; toThreadDisplay flips it back to
           // chronological order below.
           messages: {
@@ -42,12 +52,12 @@ export default async function JobseekerChatAreaPage({ params }: { params: Params
   const area = membership.chatArea;
   const companyName = area.company.companyProfile?.companyName ?? 'Company';
   const companySlug = area.company.companyProfile?.slug ?? null;
-  // The company account may have no first/last name; its messages should read
-  // as the company rather than as a blank sender. Another candidate with no
-  // name is "Participant" — never their e-mail (must match the polled route).
-  const initial = toChatMessages(area.messages, (m) =>
-    m.senderId === area.companyId ? companyName : 'Participant',
-  );
+  const jobRemoved = Boolean(area.jobPost?.deletedAt);
+  const initial = toChatMessages(area.messages, {
+    userId: user.id,
+    companyId: area.companyId,
+    companyName,
+  });
 
   return (
     <main>
@@ -79,8 +89,26 @@ export default async function JobseekerChatAreaPage({ params }: { params: Params
         </section>
 
         <section>
+          {jobRemoved && (
+            <div
+              role="note"
+              className="text-warn bg-warn-subtle rounded-card border-warn/25 mb-3 border px-4 py-3 text-sm"
+            >
+              {area.jobPost?.reports.length ? (
+                <>
+                  <p className="m-0 font-semibold">This job was removed after a safety review.</p>
+                  <p className="m-0 mt-1">
+                    The employer can no longer message you here. Do not send money or personal
+                    documents to anyone who contacts you about it.
+                  </p>
+                </>
+              ) : (
+                <p className="m-0">This job was removed, so this chat is closed to new messages.</p>
+              )}
+            </div>
+          )}
           <ChatThreadLive chatAreaId={area.id} currentUserId={user.id} initial={initial} />
-          <ChatComposer chatAreaId={area.id} />
+          {!jobRemoved && <ChatComposer chatAreaId={area.id} />}
         </section>
 
         <aside className="o-sheet flex flex-col gap-4 p-3.5">
@@ -131,6 +159,10 @@ export default async function JobseekerChatAreaPage({ params }: { params: Params
               Verified employers never ask for payment, banking credentials, or off-platform fees
               during hiring.
             </p>
+          </div>
+
+          <div>
+            <LeaveChatButton chatAreaId={area.id} title={area.title} />
           </div>
         </aside>
       </div>

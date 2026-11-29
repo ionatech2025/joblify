@@ -34,12 +34,14 @@ const m = vi.hoisted(() => {
     userFindFirst: vi.fn(),
     partFindUnique: vi.fn(),
     appFindFirst: vi.fn(),
+    subFindUnique: vi.fn(),
     queryRaw: vi.fn(),
     msgCreate: vi.fn(),
     areaUpdate: vi.fn(),
     transaction: vi.fn(),
     areaCreate: vi.fn(),
     partCreate: vi.fn(),
+    partDeleteMany: vi.fn(),
     notifCreate: vi.fn(),
     updateTag: vi.fn(),
     redirect: vi.fn((url: string) => {
@@ -66,6 +68,7 @@ vi.mock('@/lib/db', () => ({
     companyProfile: { findUnique: m.companyFindUnique },
     user: { findFirst: m.userFindFirst },
     jobApplication: { findFirst: m.appFindFirst },
+    companySubscription: { findUnique: m.subFindUnique },
     chatParticipant: { findUnique: m.partFindUnique },
     chatMessage: { create: m.msgCreate },
     $transaction: m.transaction,
@@ -76,7 +79,7 @@ vi.mock('@/lib/audit', () => ({
     fn({
       $queryRaw: m.queryRaw,
       chatArea: { create: m.areaCreate },
-      chatParticipant: { create: m.partCreate },
+      chatParticipant: { create: m.partCreate, deleteMany: m.partDeleteMany },
       notification: { create: m.notifCreate },
     }),
 }));
@@ -90,6 +93,7 @@ import {
   addChatParticipant,
   addVirtualInternToChat,
   sendChatMessage,
+  leaveChat,
 } from '@/app/actions/chat';
 
 beforeEach(() => {
@@ -106,6 +110,7 @@ beforeEach(() => {
     jobSeekerProfile: { profileType: 'EMPLOYABLE' },
   });
   m.partFindUnique.mockResolvedValue(null);
+  m.subFindUnique.mockResolvedValue(null);
   m.areaCreate.mockResolvedValue({ id: 'area1' });
   m.partCreate.mockResolvedValue({});
   m.notifCreate.mockResolvedValue({});
@@ -240,6 +245,41 @@ describe('addChatParticipant', () => {
     expect(m.partCreate).not.toHaveBeenCalled();
   });
 
+  // The directory offered "Add to VI chat" on every public virtual intern, so a
+  // company could seat a stranger in its group chat without asking.
+  it('refuses a virtual intern who does not subscribe to the company as one', async () => {
+    m.areaFindFirst.mockResolvedValue({ id: 'vi1', kind: 'VIRTUAL_INTERN', title: 'VI' });
+    m.userFindFirst.mockResolvedValue({
+      id: 'seeker1',
+      jobSeekerProfile: { profileType: 'VIRTUAL_INTERN' },
+    });
+    m.subFindUnique.mockResolvedValue(null);
+    expect(await addChatParticipant('vi1', 'seeker1')).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/subscribe/),
+    });
+    expect(m.subFindUnique.mock.calls[0]![0].where).toEqual({
+      companyId_jobSeekerId_profileType: {
+        companyId: 'company1',
+        jobSeekerId: 'seeker1',
+        profileType: 'VIRTUAL_INTERN',
+      },
+    });
+    expect(m.partCreate).not.toHaveBeenCalled();
+    expect(m.notifCreate).not.toHaveBeenCalled();
+  });
+
+  it('seats a virtual intern who subscribes to the company as one', async () => {
+    m.areaFindFirst.mockResolvedValue({ id: 'vi1', kind: 'VIRTUAL_INTERN', title: 'VI' });
+    m.userFindFirst.mockResolvedValue({
+      id: 'seeker1',
+      jobSeekerProfile: { profileType: 'VIRTUAL_INTERN' },
+    });
+    m.subFindUnique.mockResolvedValue({ id: 'sub1' });
+    expect(await addChatParticipant('vi1', 'seeker1')).toEqual({ ok: true, data: undefined });
+    expect(m.partCreate).toHaveBeenCalledWith({ data: { chatAreaId: 'vi1', userId: 'seeker1' } });
+  });
+
   it('is idempotent when the seeker is already a participant', async () => {
     m.partFindUnique.mockResolvedValue({ chatAreaId: 'area1' });
     await addChatParticipant('area1', 'seeker1');
@@ -271,13 +311,41 @@ describe('addChatParticipant', () => {
   });
 });
 
+// The caller's seat, with the area facts sendChatMessage checks.
+function seat(jobDeletedAt: Date | null = null) {
+  return { chatArea: { companyId: 'company1', jobPost: { deletedAt: jobDeletedAt } } };
+}
+
 describe('sendChatMessage', () => {
-  it('rejects a caller who is not a member of the area', async () => {
+  // A seat goes away routinely (rejection, withdrawal, leaving). A thrown error
+  // reaches the composer redacted, where it read as "check your connection".
+  it('tells a caller whose seat is gone that they lost access, without sending', async () => {
     m.partFindUnique.mockResolvedValue(null);
     const fd = new FormData();
     fd.set('body', 'hello');
-    await expect(sendChatMessage('area1', null, fd)).rejects.toThrow();
+    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({
+      ok: false,
+      error: 'You no longer have access to this chat.',
+    });
     expect(m.msgCreate).not.toHaveBeenCalled();
+  });
+
+  // An admin removes a fraudulent job; its company must not keep messaging the
+  // shortlist in the same room.
+  it.each([
+    ['the company', 'company1'],
+    ['a candidate', 'seeker1'],
+  ])('refuses %s a send into the chat of a removed job', async (_who, id) => {
+    m.requireUser.mockResolvedValue({ id });
+    m.partFindUnique.mockResolvedValue(seat(new Date('2026-11-20T00:00:00Z')));
+    const fd = new FormData();
+    fd.set('body', 'Still hiring, send the fee to this number.');
+    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({
+      ok: false,
+      error: expect.stringMatching(/job was removed/i),
+    });
+    expect(m.msgCreate).not.toHaveBeenCalled();
+    expect(m.transaction).not.toHaveBeenCalled();
   });
 
   it('returns { ok: false } instead of throwing when the send-rate limit trips', async () => {
@@ -295,7 +363,7 @@ describe('sendChatMessage', () => {
   });
 
   it('returns { ok: false } for an empty message body', async () => {
-    m.partFindUnique.mockResolvedValue({ chatAreaId: 'area1' });
+    m.partFindUnique.mockResolvedValue(seat());
     const fd = new FormData();
     fd.set('body', '   ');
     await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({
@@ -306,7 +374,7 @@ describe('sendChatMessage', () => {
   });
 
   it('posts a TEXT message, bumps the area for recency, and returns { ok: true }', async () => {
-    m.partFindUnique.mockResolvedValue({ chatAreaId: 'area1' });
+    m.partFindUnique.mockResolvedValue(seat());
     const fd = new FormData();
     fd.set('body', 'Welcome to the team');
     await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({ ok: true });
@@ -325,8 +393,9 @@ describe('sendChatMessage', () => {
     expect(m.transaction).toHaveBeenCalledTimes(1);
   });
 
-  it('carries the attachment link on a MATERIAL message', async () => {
-    m.partFindUnique.mockResolvedValue({ chatAreaId: 'area1' });
+  it('carries the attachment link on a MATERIAL message from the company', async () => {
+    m.requireUser.mockResolvedValue({ id: 'company1' });
+    m.partFindUnique.mockResolvedValue(seat());
     const fd = new FormData();
     fd.set('body', 'Prep material');
     fd.set('kind', 'MATERIAL');
@@ -335,5 +404,63 @@ describe('sendChatMessage', () => {
     const data = m.msgCreate.mock.calls[0]![0].data;
     expect(data.kind).toBe('MATERIAL');
     expect(data.attachmentUrl).toBe('https://files.example.com/prep.pdf');
+  });
+
+  // One room per job holds every shortlisted candidate. A candidate who could
+  // send these kinds could pose as the employer to all the others, which is how
+  // a fake "interview fee" message reaches a whole shortlist.
+  it.each(['INTERVIEW_DETAILS', 'MATERIAL'])('refuses %s from a candidate', async (kind) => {
+    m.partFindUnique.mockResolvedValue(seat());
+    const fd = new FormData();
+    fd.set('body', 'HR here. Pay the 50 USD onboarding fee before your interview.');
+    fd.set('kind', kind);
+    fd.set('attachmentUrl', 'https://acme-careers-onboarding.example/pay');
+    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({
+      ok: false,
+      error: expect.stringMatching(/only the employer/i),
+    });
+    expect(m.msgCreate).not.toHaveBeenCalled();
+    expect(m.transaction).not.toHaveBeenCalled();
+  });
+
+  it('lets the company send interview details', async () => {
+    m.requireUser.mockResolvedValue({ id: 'company1' });
+    m.partFindUnique.mockResolvedValue(seat());
+    const fd = new FormData();
+    fd.set('body', 'Interview on Friday at 10:00, Plot 4 Kampala Road.');
+    fd.set('kind', 'INTERVIEW_DETAILS');
+    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({ ok: true });
+    expect(m.msgCreate.mock.calls[0]![0].data).toMatchObject({
+      senderId: 'company1',
+      kind: 'INTERVIEW_DETAILS',
+    });
+  });
+});
+
+describe('leaveChat', () => {
+  const AREA_ID = '6f1c1a52-2b9e-4d53-9a7e-3c1f0e8b2d11';
+
+  beforeEach(() => {
+    m.requireRole.mockResolvedValue({ id: 'seeker1' });
+    m.partDeleteMany.mockResolvedValue({ count: 1 });
+  });
+
+  it("removes only the caller's own seat and returns them to their chats list", async () => {
+    await expect(leaveChat(AREA_ID)).rejects.toThrow('/jobseeker/chats');
+    expect(m.requireRole).toHaveBeenCalledWith('JOB_SEEKER');
+    expect(m.partDeleteMany).toHaveBeenCalledWith({
+      where: { chatAreaId: AREA_ID, userId: 'seeker1' },
+    });
+  });
+
+  it('still returns to the chats list when the seat is already gone', async () => {
+    m.partDeleteMany.mockResolvedValue({ count: 0 });
+    await expect(leaveChat(AREA_ID)).rejects.toThrow('/jobseeker/chats');
+  });
+
+  it('is not available to a company', async () => {
+    m.requireRole.mockRejectedValue(new m.AuthError('FORBIDDEN'));
+    await expect(leaveChat(AREA_ID)).rejects.toThrow('FORBIDDEN');
+    expect(m.partDeleteMany).not.toHaveBeenCalled();
   });
 });

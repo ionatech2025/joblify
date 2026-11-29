@@ -12,16 +12,24 @@ import { Button } from '@/app/components/ui/button';
 // pending, an { ok: false } result renders inline next to the button with
 // role="alert", and the fields only clear after a confirmed send. The kind
 // select carries the flowchart's "share material, orient & communicate
-// interview details" — MATERIAL pairs with an attachment link.
-export function ChatComposer({ chatAreaId }: { chatAreaId: string }) {
+// interview details" — MATERIAL pairs with an attachment link. Only the
+// employer gets it: sendChatMessage refuses those kinds from anyone else.
+export function ChatComposer({
+  chatAreaId,
+  asEmployer = false,
+}: {
+  chatAreaId: string;
+  asEmployer?: boolean;
+}) {
   const [state, formAction, isPending] = useActionState<SendMessageResult | null, FormData>(
     async (prev, formData) => {
       try {
         return await sendChatMessage(chatAreaId, prev, formData);
       } catch (err) {
-        // A thrown failure (offline, DB, lost membership) would otherwise reach
-        // the error boundary and take the typed message with it. A redirect
-        // (signed out) still has to navigate.
+        // A thrown failure (offline, DB) would otherwise reach the error
+        // boundary and take the typed message with it. A lost seat is returned,
+        // not thrown, so it gets its own message. A redirect (signed out) still
+        // has to navigate.
         unstable_rethrow(err);
         return {
           ok: false,
@@ -72,13 +80,15 @@ export function ChatComposer({ chatAreaId }: { chatAreaId: string }) {
         />
       </Field>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="Type">
-          <Select name="kind" value={kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="TEXT">Message</option>
-            <option value="MATERIAL">Material (attach a link)</option>
-            <option value="INTERVIEW_DETAILS">Interview details</option>
-          </Select>
-        </Field>
+        {asEmployer && (
+          <Field label="Type">
+            <Select name="kind" value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="TEXT">Message</option>
+              <option value="MATERIAL">Material (attach a link)</option>
+              <option value="INTERVIEW_DETAILS">Interview details</option>
+            </Select>
+          </Field>
+        )}
         <Field label="Attachment link (optional)">
           <Input
             name="attachmentUrl"
