@@ -189,6 +189,38 @@ describe('ApplicantsBoard', () => {
     expect(document.activeElement).toBe(stageControl('b'));
   });
 
+  it('asks before an offer, says the candidate will be emailed, and moves nothing on cancel', async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(
+      <ApplicantsBoard
+        applications={[row('a', 'Ada', 'INTERVIEW_SCHEDULED')]}
+        showClosed={false}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Advance Ada to Offer extended' }));
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Ada.*emailed/));
+    expect(m.updateStatus).not.toHaveBeenCalled();
+    expect(within(column('Interview')).getByText('Ada')).toBeTruthy();
+  });
+
+  it('asks before marking a candidate hired, and moves them once confirmed', async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(
+      <ApplicantsBoard applications={[row('a', 'Ada', 'OFFER_EXTENDED')]} showClosed={false} />,
+    );
+
+    (stageControl('a') as HTMLElement).focus();
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('menuitem', { name: 'Hired' }));
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Ada.*emailed/));
+    expect(m.updateStatus).toHaveBeenCalledWith('a', 'HIRED', 'OFFER_EXTENDED');
+  });
+
   it('returns a refused move, and focus, to the original column', async () => {
     const user = userEvent.setup();
     m.updateStatus.mockResolvedValue({ ok: false, error: 'The candidate withdrew.' });
