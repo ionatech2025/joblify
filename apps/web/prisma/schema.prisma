@@ -211,6 +211,7 @@ enum AuditAction {
   INVITATION_RESPONDED
   JOB_REPORTED
   JOB_REPORT_RESOLVED
+  COMPANY_VERIFICATION_REVOKED
 }
 
 // ============================================================================

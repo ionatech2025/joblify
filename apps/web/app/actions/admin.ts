@@ -2,9 +2,10 @@
 
 import { headers } from 'next/headers';
 import { updateTag } from 'next/cache';
+import type { Prisma } from '@prisma/client';
 import { requireRole } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { withAudit } from '@/lib/audit';
+import { type AuditContext, recordAudit, withAudit } from '@/lib/audit';
 import { tags } from '@/lib/cache';
 import { logger } from '@/lib/observability/logger';
 import { clientIp } from '@/lib/security/client-ip';
@@ -23,10 +24,102 @@ function requiredReason(reason: string | undefined, missing: string): ActionResu
   return succeed(text);
 }
 
+// Prisma drops an undefined filter, which would silently unbind the decision.
+function parseVersion(version: string): Date | null {
+  const date = new Date(version);
+  return typeof version === 'string' && !Number.isNaN(date.getTime()) ? date : null;
+}
+
 class StaleDecision extends Error {}
 
 const REPORT_RESOLVED =
   'This report was resolved since you loaded the queue. Reload to see the latest.';
+
+async function auditCtx(actorId: string): Promise<AuditContext> {
+  const h = await headers();
+  return { actorId, ip: clientIp(h), ua: h.get('user-agent') ?? null };
+}
+
+function safetyWarning(userId: string, job: { id: string; title: string }) {
+  return {
+    userId,
+    kind: 'SYSTEM' as const,
+    payload: {
+      jobId: job.id,
+      message: `A job you applied to, "${job.title}", was removed after a safety review. Do not send money or personal documents to anyone who contacts you about it.`,
+    },
+  };
+}
+
+type Revocation = { jobIds: string[]; seekerIds: string[] };
+
+// Rejects a verified company with the admin's reason, archives its published
+// jobs and warns their applicants, inside the caller's transaction. It writes
+// its own audit row so a revocation is found the same way from either action.
+async function revokeInTx(
+  tx: Prisma.TransactionClient,
+  ctx: AuditContext,
+  company: { id: string; userId: string; companyName: string },
+  reason: string,
+  where: Prisma.CompanyProfileWhereInput,
+): Promise<Revocation> {
+  const { count } = await tx.companyProfile.updateMany({
+    where: { ...where, id: company.id, verificationStatus: 'VERIFIED' },
+    data: { verificationStatus: 'REJECTED', rejectionReason: reason, reviewedAt: new Date() },
+  });
+  if (count === 0) throw new StaleDecision();
+
+  // Archived, not deleted: a company cleared on appeal keeps its posts and
+  // pipelines, and the publish gate keeps them down until it is verified again.
+  const jobs = await tx.jobPost.findMany({
+    where: { companyId: company.userId, status: 'PUBLISHED', deletedAt: null },
+    select: { id: true, title: true, applications: { select: { jobSeekerId: true } } },
+  });
+  const jobIds = jobs.map((j) => j.id);
+  await tx.jobPost.updateMany({ where: { id: { in: jobIds } }, data: { status: 'ARCHIVED' } });
+
+  const warnings = jobs.flatMap((job) =>
+    job.applications.map((a) => safetyWarning(a.jobSeekerId, job)),
+  );
+  await tx.notification.createMany({ data: warnings });
+  await tx.notification.create({
+    data: {
+      userId: company.userId,
+      kind: 'ACCOUNT_UPDATE',
+      payload: {
+        message: `${company.companyName} is no longer verified, and its published jobs were taken down. Reason: ${reason}`,
+        verificationStatus: 'REJECTED',
+      },
+    },
+  });
+
+  await recordAudit(tx, ctx, {
+    action: 'COMPANY_VERIFICATION_REVOKED',
+    entity: 'company_profile',
+    entityId: company.id,
+    before: { verificationStatus: 'VERIFIED' },
+    after: () => ({ verificationStatus: 'REJECTED', reason, archivedJobIds: jobIds }),
+  });
+  return { jobIds, seekerIds: warnings.map((w) => w.userId) };
+}
+
+function afterRevocation(companyUserId: string, { jobIds, seekerIds }: Revocation): void {
+  updateTag(tags.company(companyUserId));
+  updateTag(tags.companies());
+  updateTag(tags.jobs());
+  updateTag(tags.notifications(companyUserId));
+  for (const id of jobIds) updateTag(tags.job(id));
+  for (const id of new Set(seekerIds)) updateTag(tags.notifications(id));
+  after(async () => {
+    for (const jobId of jobIds) {
+      try {
+        await reindexJob(jobId); // de-indexes: no longer PUBLISHED
+      } catch (err) {
+        logger.warn({ err, jobId }, 'deindex after revocation failed');
+      }
+    }
+  });
+}
 
 // `reviewedUpdatedAt` is the profile version the admin's queue showed: every
 // write (an edit, a resubmission, another admin's decision) bumps @updatedAt,
@@ -37,11 +130,8 @@ export async function verifyCompany(
   reviewedUpdatedAt: string,
 ): Promise<ActionResult> {
   const admin = await requireRole('ADMIN');
-  // Prisma drops an undefined filter, which would silently unbind the decision.
-  const reviewedVersion = new Date(reviewedUpdatedAt);
-  if (typeof reviewedUpdatedAt !== 'string' || Number.isNaN(reviewedVersion.getTime())) {
-    return fail('Reload the page and review this company again.');
-  }
+  const reviewedVersion = parseVersion(reviewedUpdatedAt);
+  if (!reviewedVersion) return fail('Reload the page and review this company again.');
 
   let decision: CompanyDecision;
   if (input?.status === 'VERIFIED') {
@@ -145,6 +235,48 @@ export async function verifyCompany(
   return succeed();
 }
 
+// From the admin page's list of verified companies. `reviewedUpdatedAt` binds
+// the revocation to the profile version the admin saw, as in verifyCompany.
+export async function revokeCompanyVerification(
+  companyProfileId: string,
+  reason: string,
+  reviewedUpdatedAt: string,
+): Promise<ActionResult> {
+  const admin = await requireRole('ADMIN');
+  const reviewedVersion = parseVersion(reviewedUpdatedAt);
+  if (!reviewedVersion) return fail('Reload the page and review this company again.');
+  const parsed = requiredReason(reason, 'Give a reason. The company reads it to see what to fix.');
+  if (!parsed.ok) return parsed;
+
+  const profile = await db.companyProfile.findUnique({
+    where: { id: companyProfileId },
+    select: { id: true, userId: true, companyName: true },
+  });
+  if (!profile) return fail('Company not found.');
+
+  const ctx = await auditCtx(admin.id);
+  let revocation: Revocation;
+  try {
+    revocation = await db.$transaction((tx) =>
+      revokeInTx(tx, ctx, profile, parsed.data, { updatedAt: reviewedVersion }),
+    );
+  } catch (err) {
+    if (err instanceof StaleDecision) {
+      return fail(
+        'This company changed or was reviewed since you loaded the page. Reload to see the latest.',
+      );
+    }
+    throw err;
+  }
+
+  afterRevocation(profile.userId, revocation);
+  logger.info(
+    { companyProfileId: profile.id, adminId: admin.id, archivedJobs: revocation.jobIds.length },
+    'company verification revoked',
+  );
+  return succeed();
+}
+
 export async function resolveJobReport(
   reportId: string,
   resolution: { outcome: 'ACTIONED'; reason: string } | { outcome: 'DISMISSED' },
@@ -215,14 +347,7 @@ export async function resolveJobReport(
             });
           }
           await tx.notification.createMany({
-            data: applicantIds.map((userId) => ({
-              userId,
-              kind: 'SYSTEM' as const,
-              payload: {
-                jobId: report.jobPostId,
-                message: `A job you applied to, "${report.jobPost.title}", was removed after a safety review. Do not send money or personal documents to anyone who contacts you about it.`,
-              },
-            })),
+            data: applicantIds.map((userId) => safetyWarning(userId, report.jobPost)),
           });
         } else {
           const { count } = await tx.jobReport.updateMany({

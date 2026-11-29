@@ -434,8 +434,8 @@ describe('revokeCompanyVerification', () => {
     },
     { id: 'job2', title: 'Data entry from home', applications: [{ jobSeekerId: 'seeker3' }] },
   ];
-  const revoke = (reason: string | undefined = 'Asks applicants for a registration fee') =>
-    revokeCompanyVerification(PROFILE_ID, reason as string, LOADED_AT);
+  const revoke = () =>
+    revokeCompanyVerification(PROFILE_ID, 'Asks applicants for a registration fee', LOADED_AT);
 
   beforeEach(() => {
     m.profileFindUnique.mockResolvedValue({
@@ -456,7 +456,7 @@ describe('revokeCompanyVerification', () => {
   });
 
   it.each([undefined, '', '   '])('refuses to revoke without a reason (%j)', async (reason) => {
-    expect(await revoke(reason)).toMatchObject({
+    expect(await revokeCompanyVerification(PROFILE_ID, reason as string, LOADED_AT)).toMatchObject({
       ok: false,
       error: expect.stringMatching(/reason/i),
     });
@@ -509,9 +509,15 @@ describe('revokeCompanyVerification', () => {
   it('warns every applicant of those jobs not to send money', async () => {
     await revoke();
     const { data } = m.notifCreateMany.mock.calls[0]![0];
-    expect(data.map((n: { userId: string }) => n.userId)).toEqual(['seeker1', 'seeker2', 'seeker3']);
+    expect(data.map((n: { userId: string }) => n.userId)).toEqual([
+      'seeker1',
+      'seeker2',
+      'seeker3',
+    ]);
     expect(data[2]).toMatchObject({ kind: 'SYSTEM', payload: { jobId: 'job2' } });
-    expect(data[2].payload.message).toMatch(/Data entry from home.*safety review.*do not send money/i);
+    expect(data[2].payload.message).toMatch(
+      /Data entry from home.*safety review.*do not send money/i,
+    );
     expect(m.updateTag).toHaveBeenCalledWith('user:seeker3:notifications');
   });
 
@@ -522,7 +528,9 @@ describe('revokeCompanyVerification', () => {
     expect(notif.payload.message).toMatch(/Acme Inc is no longer verified/);
     expect(notif.payload.message).toContain('Reason: Asks applicants for a registration fee');
     expect(m.updateTag).toHaveBeenCalledWith('user:company1:notifications');
-    const audit = m.auditMeta.find((a) => (a as { action?: string }).action === 'COMPANY_VERIFICATION_REVOKED');
+    const audit = m.auditMeta.find(
+      (a) => (a as { action?: string }).action === 'COMPANY_VERIFICATION_REVOKED',
+    );
     expect(audit).toMatchObject({ entity: 'company_profile', entityId: PROFILE_ID });
     expect(audit!.after!(undefined)).toEqual({
       verificationStatus: 'REJECTED',
@@ -535,7 +543,8 @@ describe('revokeCompanyVerification', () => {
     m.profileUpdateMany.mockResolvedValue({ count: 0 });
     expect(await revoke()).toEqual({
       ok: false,
-      error: 'This company changed or was reviewed since you loaded the page. Reload to see the latest.',
+      error:
+        'This company changed or was reviewed since you loaded the page. Reload to see the latest.',
     });
     expect(m.jobUpdateMany).not.toHaveBeenCalled();
     expect(m.notifCreate).not.toHaveBeenCalled();

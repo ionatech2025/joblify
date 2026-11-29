@@ -23,25 +23,38 @@ export type AuditMeta = {
   after?: (result: any) => unknown;
 };
 
+type Tx = Parameters<Parameters<typeof db.$transaction>[0]>[0];
+
 export async function withAudit<T>(
   ctx: AuditContext,
   meta: AuditMeta,
-  fn: (tx: Parameters<Parameters<typeof db.$transaction>[0]>[0]) => Promise<T>,
+  fn: (tx: Tx) => Promise<T>,
 ): Promise<T> {
   return db.$transaction(async (tx) => {
     const result = await fn(tx);
-    await tx.auditEvent.create({
-      data: {
-        actorId: ctx.actorId,
-        action: meta.action,
-        entity: meta.entity,
-        entityId: meta.entityId ?? null,
-        before: (meta.before ?? null) as never,
-        after: (meta.after ? meta.after(result) : null) as never,
-        ip: ctx.ip,
-        ua: ctx.ua,
-      },
-    });
+    await recordAudit(tx, ctx, meta, result);
     return result;
+  });
+}
+
+// For a step that owns its own audit row inside a caller's transaction, such
+// as a revocation reached from two admin actions.
+export async function recordAudit(
+  tx: Tx,
+  ctx: AuditContext,
+  meta: AuditMeta,
+  result?: unknown,
+): Promise<void> {
+  await tx.auditEvent.create({
+    data: {
+      actorId: ctx.actorId,
+      action: meta.action,
+      entity: meta.entity,
+      entityId: meta.entityId ?? null,
+      before: (meta.before ?? null) as never,
+      after: (meta.after ? meta.after(result) : null) as never,
+      ip: ctx.ip,
+      ua: ctx.ua,
+    },
   });
 }
