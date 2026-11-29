@@ -156,6 +156,18 @@ describe('/company/applicants/[jobId]', () => {
     expect(out).toMatch(/archived, so its applicants are read-only/);
   });
 
+  it('keeps the oldest open applicant on the board when hidden closed ones fill the cap', async () => {
+    const newer = (i: number) => ({
+      ...row(`r${i}`, `Closed${i}`, { status: i % 2 ? 'REJECTED' : 'HIRED' }),
+      appliedAt: new Date(Date.UTC(2026, 10, 25, 0, i)),
+    });
+    m.rows = [row('a', 'Ada'), ...Array.from({ length: 200 }, (_, i) => newer(i))];
+    const out = await board();
+    expect(out).toContain('Ada ada@x.test');
+    expect(out).not.toContain('closed0@x.test');
+    expect(out).not.toMatch(/Showing the first/);
+  });
+
   it('lets the recruiter act on a live job', async () => {
     const out = await board();
     expect(out).toContain('data-read-only="no"');

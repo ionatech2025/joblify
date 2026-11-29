@@ -88,6 +88,13 @@ describe('ApplicantsBoard', () => {
     expect(notesFor('Ada').value).toBe('Call back');
   });
 
+  it('says closed applicants are hidden, rather than "no applicants yet", when only they exist', () => {
+    render(<ApplicantsBoard applications={[]} showClosed={false} hiddenClosed={3} />);
+    expect(screen.getByText('No open applicants')).toBeTruthy();
+    expect(screen.getByText(/3 closed applicants are hidden/)).toBeTruthy();
+    expect(screen.queryByText('No applicants yet')).toBeNull();
+  });
+
   it('shows a note saved elsewhere and never saves the stale one over it', async () => {
     const user = userEvent.setup();
     const { rerender } = render(
