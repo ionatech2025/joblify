@@ -135,6 +135,16 @@ describe('saveProfile', () => {
     expect(m.profileUpsert).not.toHaveBeenCalled();
   });
 
+  it.each(['javascript:alert(1)', 'data:text/html,hi', 'ftp://files.example/cv'])(
+    'rejects a portfolio URL that is not http(s) before writing (%s)',
+    async (portfolioUrl) => {
+      await expect(saveProfile(input({ portfolioUrl }))).rejects.toThrow(
+        /starts with http:\/\/ or https:\/\//,
+      );
+      expect(m.profileUpsert).not.toHaveBeenCalled();
+    },
+  );
+
   it('resets and relinks skills against the canonical catalog', async () => {
     m.skillFindMany.mockResolvedValue([
       { id: 'skill-react', slug: 'react', label: 'React' },

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { UserType } from '@prisma/client';
 import { optionalPhone } from '@/lib/validation/phone';
+import { httpUrl } from '@/lib/validation/http-url';
 
 // Shared by the create (/employer-setup) and edit (/company/settings) forms and
 // the company Server Actions. Plain module (no 'use server'/'use client') so it
@@ -41,18 +42,6 @@ export const SIZE_LABELS: Record<(typeof SIZE_VALUES)[number], string> = {
   SIZE_501_1000: '501–1,000',
   SIZE_1001_PLUS: '1,001+',
 };
-
-// zod's .url() accepts javascript:, data: and ftp: links. Every stored company
-// URL may end up in an href, so only http(s) is allowed.
-const httpUrl = (message: string) =>
-  z
-    .string()
-    .trim()
-    .url(message)
-    .regex(/^https?:\/\//i, 'Use an address that starts with http:// or https://')
-    .max(200)
-    .optional()
-    .or(z.literal(''));
 
 export const CompanyProfileSchema = z.object({
   companyName: z.string().trim().min(2, 'Company name must be at least 2 characters').max(140),

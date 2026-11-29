@@ -171,6 +171,19 @@ describe('ProfileForm', () => {
     });
   });
 
+  it.each(['javascript:alert(1)', 'data:text/html,hi', 'ftp://files.example/cv'])(
+    'refuses a portfolio link that is not http(s) (%s)',
+    async (url) => {
+      const user = userEvent.setup();
+      render(<ProfileForm initial={initial} version={null} allSkills={skills} />);
+      await user.type(screen.getByRole('textbox', { name: /portfolio/i }), url);
+      await user.click(screen.getByRole('button', { name: /save profile/i }));
+      expect(
+        await screen.findByText(/starts with http:\/\/ or https:\/\//, {}, { timeout: 5000 }),
+      ).not.toBeNull();
+    },
+  );
+
   it('shows the schema message inline for a bad URL instead of the browser bubble', async () => {
     const user = userEvent.setup();
     const { container } = render(
