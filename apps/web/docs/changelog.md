@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-11-26 — Job search filters, counts and salary sort give correct results
+
+- **Salary keeps the keyword:** a salary bound no longer drops the search terms. A search for
+  "nurse" with a minimum salary returned every salaried job, because the Postgres fallback that
+  production runs let the salary clause replace the keyword clause. The salary bound now applies
+  together with the keyword and every other filter. Algolia already did this.
+- **Shilling amounts:** salary bounds accept 0 to 2,000,000,000 a year, decimals included, so
+  typical annual pay in Ugandan shillings works. The old cap was 10,000,000, and going over it
+  showed "Search is unavailable". An amount out of range now gets a message under the salary
+  fields, and the search runs without that bound. Amounts are compared as entered. There is no
+  currency conversion, so a bound also matches jobs paid in other currencies.
+- **Counts match the list:** jobs past their application deadline are no longer counted or
+  paged, so "N jobs" matches the results and no page comes back short. A job stays listed through
+  its whole deadline day (UTC). With Algolia configured, the daily reconcile run removes jobs that
+  closed since the last run.
+- **Highest salary:** jobs without a salary now come last instead of first.
+
 ## 2026-11-26 — Unread notifications in the header, cleared in one click
 
 - **Header bell:** a signed-in user sees how many notifications are unread from any page, on a
