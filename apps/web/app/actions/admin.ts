@@ -209,7 +209,7 @@ export async function resolveJobReport(
                 userId: report.jobPost.companyId,
                 kind: 'ACCOUNT_UPDATE',
                 payload: {
-                  message: `Your job post "${report.jobPost.title}" was removed after a report was reviewed.`,
+                  message: `Your job post "${report.jobPost.title}" was removed after a report was reviewed. Reason: ${removalReason}`,
                 },
               },
             });
