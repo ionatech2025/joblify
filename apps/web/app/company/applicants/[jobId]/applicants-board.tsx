@@ -56,11 +56,14 @@ export function ApplicantsBoard({
   applications,
   showClosed,
   readOnly = false,
+  hiddenClosed = 0,
 }: {
   applications: Row[];
   showClosed: boolean;
   /** A deleted or archived job: its applicants can be read, not moved or annotated. */
   readOnly?: boolean;
+  /** Closed applications left off the board while closed stages are hidden. */
+  hiddenClosed?: number;
 }) {
   const [rows, patchRow] = useOptimistic(applications, (current, patch: RowPatch) =>
     current.map((r) => (r.id === patch.id ? { ...r, ...patch } : r)),
@@ -105,7 +108,13 @@ export function ApplicantsBoard({
   }
 
   if (rows.length === 0)
-    return (
+    return hiddenClosed > 0 ? (
+      <EmptyState
+        icon={<Users />}
+        title="No open applicants"
+        description={`${hiddenClosed} closed applicant${hiddenClosed === 1 ? ' is' : 's are'} hidden. Choose Show closed stages under Stages to see them.`}
+      />
+    ) : (
       <EmptyState
         icon={<Users />}
         title="No applicants yet"

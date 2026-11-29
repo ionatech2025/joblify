@@ -10,6 +10,7 @@ import { FacetChips, type Facet } from '@/app/components/console/search-view';
 import { FilterMenu } from '@/app/components/console/filter-menu';
 import { makeHref } from '@/lib/ui/list-params';
 import { buttonClasses } from '@/app/components/ui/button';
+import { CLOSED_APPLICATION_STATUSES } from '@/lib/ui/status';
 
 export const metadata = { title: 'Applicants' };
 
@@ -49,10 +50,14 @@ export default async function ApplicantsPage({
   // A deleted account keeps its rows until the retention sweep hard-deletes it
   // 30 days later (workflows/retention.workflow.ts); employers stop seeing it now.
   const live = { jobPostId: jobId, jobSeeker: { deletedAt: null } };
-  const [applicantCount, applications, siblings] = await Promise.all([
+  // The cap counts only the stages on screen. Hidden closed rows used to fill
+  // it on a busy job and push the oldest open applicants out of reach.
+  const shown = showClosed ? live : { ...live, status: { notIn: CLOSED_APPLICATION_STATUSES } };
+  const [applicantCount, shownCount, applications, siblings] = await Promise.all([
     db.jobApplication.count({ where: live }),
+    db.jobApplication.count({ where: shown }),
     db.jobApplication.findMany({
-      where: live,
+      where: shown,
       orderBy:
         sort === 'match'
           ? // Unscored applications sort last rather than ahead of a 90% match,
@@ -217,15 +222,16 @@ export default async function ApplicantsPage({
             useSearchParams() for its own sort/showClosed state, which required
             a boundary. Those are now read on the server and passed down, so the
             board is a plain client island over already-ordered rows. */}
-        {applicantCount > BOARD_CAP ? (
+        {shownCount > BOARD_CAP ? (
           <p className="text-warn bg-warn-subtle rounded-card border-warn/25 mb-2 border px-2.5 py-1.5 text-[12px]">
-            Showing the first {BOARD_CAP} of {applicantCount} applicants, ordered by{' '}
-            {sort === 'match' ? 'match score' : 'most recent'}.
+            Showing the first {BOARD_CAP} of {shownCount} {showClosed ? '' : 'open '}applicants,
+            ordered by {sort === 'match' ? 'match score' : 'most recent'}.
           </p>
         ) : null}
         <ApplicantsBoard
           showClosed={showClosed}
           readOnly={readOnly}
+          hiddenClosed={applicantCount - shownCount}
           applications={applications.map((a) => ({
             id: a.id,
             status: a.status,
