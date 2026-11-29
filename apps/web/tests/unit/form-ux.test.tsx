@@ -162,6 +162,15 @@ describe('ProfileForm', () => {
   };
   const skills = [{ slug: 'graphic-design', label: 'Graphic Design' }];
 
+  it('names everyone who can see a private profile', () => {
+    render(<ProfileForm initial={initial} version={null} allSkills={skills} />);
+    screen.getByRole('combobox', {
+      name: 'Profile visibility',
+      description:
+        /private profile is seen only by companies you apply to, subscribe to, or accept an invitation from/i,
+    });
+  });
+
   it('shows the schema message inline for a bad URL instead of the browser bubble', async () => {
     const user = userEvent.setup();
     const { container } = render(
