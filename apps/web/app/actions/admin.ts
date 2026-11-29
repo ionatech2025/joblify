@@ -34,6 +34,8 @@ class StaleDecision extends Error {}
 
 const REPORT_RESOLVED =
   'This report was resolved since you loaded the queue. Reload to see the latest.';
+const COMPANY_CHANGED =
+  'This company changed or was reviewed since you loaded the page. Reload to see the latest.';
 
 async function auditCtx(actorId: string): Promise<AuditContext> {
   const h = await headers();
@@ -67,7 +69,7 @@ async function revokeInTx(
     where: { ...where, id: company.id, verificationStatus: 'VERIFIED' },
     data: { verificationStatus: 'REJECTED', rejectionReason: reason, reviewedAt: new Date() },
   });
-  if (count === 0) throw new StaleDecision();
+  if (count === 0) throw new StaleDecision(COMPANY_CHANGED);
 
   // Archived, not deleted: a company cleared on appeal keeps its posts and
   // pipelines, and the publish gate keeps them down until it is verified again.
@@ -261,11 +263,7 @@ export async function revokeCompanyVerification(
       revokeInTx(tx, ctx, profile, parsed.data, { updatedAt: reviewedVersion }),
     );
   } catch (err) {
-    if (err instanceof StaleDecision) {
-      return fail(
-        'This company changed or was reviewed since you loaded the page. Reload to see the latest.',
-      );
-    }
+    if (err instanceof StaleDecision) return fail(COMPANY_CHANGED);
     throw err;
   }
 
@@ -279,7 +277,8 @@ export async function revokeCompanyVerification(
 
 export async function resolveJobReport(
   reportId: string,
-  resolution: { outcome: 'ACTIONED'; reason: string } | { outcome: 'DISMISSED' },
+  resolution:
+    { outcome: 'ACTIONED'; reason: string; revokeCompany?: boolean } | { outcome: 'DISMISSED' },
 ): Promise<ActionResult> {
   const admin = await requireRole('ADMIN');
   const outcome = resolution?.outcome;
@@ -291,6 +290,7 @@ export async function resolveJobReport(
     if (!parsed.ok) return parsed;
     removalReason = parsed.data;
   }
+  const revokeCompany = resolution.outcome === 'ACTIONED' && resolution.revokeCompany === true;
 
   const report = await db.jobReport.findUnique({
     where: { id: reportId },
@@ -305,19 +305,23 @@ export async function resolveJobReport(
           companyId: true,
           deletedAt: true,
           applications: { select: { jobSeekerId: true } },
+          company: { select: { companyProfile: { select: { id: true, companyName: true } } } },
         },
       },
     },
   });
   if (!report) return fail('Report not found.');
   if (report.status !== 'OPEN') return fail(REPORT_RESOLVED);
+  const companyProfile = report.jobPost.company.companyProfile;
+  if (revokeCompany && !companyProfile) return fail('Company not found.');
 
   const applicantIds = report.jobPost.applications.map((a) => a.jobSeekerId);
-  const h = await headers();
+  const ctx = await auditCtx(admin.id);
   const now = new Date();
+  let revocation: Revocation | null = null;
   try {
     await withAudit(
-      { actorId: admin.id, ip: clientIp(h), ua: h.get('user-agent') },
+      ctx,
       {
         action: 'JOB_REPORT_RESOLVED',
         entity: 'job_post',
@@ -349,6 +353,19 @@ export async function resolveJobReport(
           await tx.notification.createMany({
             data: applicantIds.map((userId) => safetyWarning(userId, report.jobPost)),
           });
+          // After the removal, so the reported job is not archived and warned
+          // about twice. Not bound to a profile version: the admin judged the
+          // job, not the company's details; the VERIFIED guard refuses a
+          // company another admin already revoked.
+          if (revokeCompany && companyProfile) {
+            revocation = await revokeInTx(
+              tx,
+              ctx,
+              { ...companyProfile, userId: report.jobPost.companyId },
+              removalReason!,
+              {},
+            );
+          }
         } else {
           const { count } = await tx.jobReport.updateMany({
             where: { id: reportId, status: 'OPEN' },
@@ -359,10 +376,11 @@ export async function resolveJobReport(
       },
     );
   } catch (err) {
-    if (err instanceof StaleDecision) return fail(REPORT_RESOLVED);
+    if (err instanceof StaleDecision) return fail(err.message || REPORT_RESOLVED);
     throw err;
   }
 
+  if (revocation) afterRevocation(report.jobPost.companyId, revocation);
   if (outcome === 'ACTIONED') {
     updateTag(tags.job(report.jobPostId));
     updateTag(tags.jobs());
@@ -377,6 +395,6 @@ export async function resolveJobReport(
     });
   }
 
-  logger.info({ reportId, adminId: admin.id, outcome }, 'job report resolved');
+  logger.info({ reportId, adminId: admin.id, outcome, revokeCompany }, 'job report resolved');
   return succeed();
 }
