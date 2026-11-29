@@ -39,7 +39,7 @@ vi.mock('@/lib/auth', () => ({
 
 vi.mock('@/lib/db', () => ({
   db: {
-    jobSeekerProfile: { upsert: m.profileUpsert },
+    jobSeekerProfile: { upsert: m.profileUpsert, findUnique: vi.fn(async () => null) },
     skill: { findMany: m.skillFindMany },
     jobSeekerSkill: { deleteMany: m.jpsDeleteMany, createMany: m.jpsCreateMany },
     companyProfile: {
