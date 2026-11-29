@@ -42,8 +42,9 @@ export function useWithdrawApplication(userId: string) {
     // unwrap so an expected failure ("already closed") rejects the mutation
     // with its real message — onError reads err.message, and a returned
     // { ok: false } would otherwise resolve as a success and roll nothing back.
-    mutationFn: async (applicationId: string) => unwrap(await withdrawApplication(applicationId)),
-    onMutate: async (applicationId) => {
+    mutationFn: async ({ id, status }: ApplicationListItem) =>
+      unwrap(await withdrawApplication(id, status)),
+    onMutate: async ({ id: applicationId }) => {
       await queryClient.cancelQueries({ queryKey: key });
       const previous = queryClient.getQueryData<ApplicationListItem[]>(key);
       if (previous) {
@@ -54,7 +55,7 @@ export function useWithdrawApplication(userId: string) {
       }
       return { previous };
     },
-    onError: (_err, _id, ctx) => {
+    onError: (_err, _application, ctx) => {
       if (ctx?.previous) queryClient.setQueryData(key, ctx.previous);
     },
     onSettled: () => {

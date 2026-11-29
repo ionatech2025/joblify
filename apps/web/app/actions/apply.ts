@@ -3,7 +3,7 @@
 import { updateTag } from 'next/cache';
 import { z } from 'zod';
 import { headers } from 'next/headers';
-import { Prisma } from '@prisma/client';
+import { Prisma, type ApplicationStatus } from '@prisma/client';
 import { requireRole, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { applyLimit } from '@/lib/ratelimit';
@@ -196,7 +196,15 @@ export async function submitApplication(formData: FormData): Promise<ActionResul
 
 class ApplicationMovedError extends Error {}
 
-export async function withdrawApplication(applicationId: string): Promise<ActionResult> {
+const WITHDRAWAL_MOVED =
+  'This application changed before your withdrawal was saved, so nothing was changed. Refresh to see its current status.';
+
+// `seenStatus` is the status on the candidate's screen. The list does not
+// poll, so the database can hold an offer the candidate has not seen yet.
+export async function withdrawApplication(
+  applicationId: string,
+  seenStatus: ApplicationStatus,
+): Promise<ActionResult> {
   const user = await requireRole('JOB_SEEKER');
 
   const application = await db.jobApplication.findFirst({
@@ -204,6 +212,10 @@ export async function withdrawApplication(applicationId: string): Promise<Action
     include: { jobPost: { select: { id: true, title: true, companyId: true } } },
   });
   if (!application) throw new AuthError('FORBIDDEN');
+  if (application.status !== seenStatus) {
+    updateTag(tags.userApplications(user.id));
+    return fail(WITHDRAWAL_MOVED);
+  }
   if (CLOSED_APPLICATION_STATUSES.includes(application.status)) {
     return fail('Cannot withdraw an already closed application.');
   }
@@ -223,10 +235,10 @@ export async function withdrawApplication(applicationId: string): Promise<Action
         after: () => ({ status: 'WITHDRAWN' }),
       },
       async (tx) => {
-        // Only from the status the candidate saw: a recruiter's decision that
-        // lands in between must not be overwritten by the withdrawal.
+        // A recruiter's decision that lands after the read above must not be
+        // overwritten by the withdrawal either.
         const { count } = await tx.jobApplication.updateMany({
-          where: { id: applicationId, status: application.status },
+          where: { id: applicationId, status: seenStatus },
           data: { status: 'WITHDRAWN' },
         });
         if (count === 0) throw new ApplicationMovedError();
@@ -250,9 +262,7 @@ export async function withdrawApplication(applicationId: string): Promise<Action
   } catch (err) {
     if (!(err instanceof ApplicationMovedError)) throw err;
     updateTag(tags.userApplications(user.id));
-    return fail(
-      'This application changed before your withdrawal was saved, so nothing was changed. Refresh to see its current status.',
-    );
+    return fail(WITHDRAWAL_MOVED);
   }
 
   updateTag(tags.userApplications(user.id));

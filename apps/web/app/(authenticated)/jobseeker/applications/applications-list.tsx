@@ -55,13 +55,13 @@ export function ApplicationsList({
     if (withdraw.isPending) return;
     if (
       !window.confirm(
-        `Withdraw your application for ${a.jobTitle}? This can't be undone, and you can't apply to this job again.`,
+        `Withdraw your application for ${a.jobTitle}? Its status is ${applicationStatusLabel(a.status)}. This can't be undone, and you can't apply to this job again.`,
       )
     ) {
       return;
     }
     moveFocusFromRowAction(button, button.closest('tr')?.querySelector('a'));
-    withdraw.mutate(a.id, {
+    withdraw.mutate(a, {
       onSuccess: () => toast.success('Application withdrawn'),
       onError: (err) =>
         toast.error(
