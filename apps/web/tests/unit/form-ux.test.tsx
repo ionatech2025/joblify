@@ -164,7 +164,9 @@ describe('ProfileForm', () => {
 
   it('shows the schema message inline for a bad URL instead of the browser bubble', async () => {
     const user = userEvent.setup();
-    const { container } = render(<ProfileForm initial={initial} allSkills={skills} />);
+    const { container } = render(
+      <ProfileForm initial={initial} version={null} allSkills={skills} />,
+    );
     expect(container.querySelector('form')?.noValidate).toBe(true);
 
     await user.type(screen.getByLabelText('Headline'), 'x'); // dirty, so Save enables
@@ -180,7 +182,9 @@ describe('ProfileForm', () => {
 
   it('exposes required fields on the control and announces the skills error', async () => {
     const user = userEvent.setup();
-    render(<ProfileForm initial={{ ...initial, skillSlugs: [] }} allSkills={skills} />);
+    render(
+      <ProfileForm initial={{ ...initial, skillSlugs: [] }} version={null} allSkills={skills} />,
+    );
     expect(screen.getByRole('textbox', { name: 'Bio' }).getAttribute('aria-required')).toBe('true');
     expect(screen.getByRole('textbox', { name: 'Education' }).getAttribute('aria-required')).toBe(
       'true',
@@ -280,7 +284,7 @@ describe('ProfileForm skills filter and save', () => {
 
   it('narrows the list as you type, keeps selections, and says how many match', async () => {
     const user = userEvent.setup();
-    render(<ProfileForm initial={initial} allSkills={skills} />);
+    render(<ProfileForm initial={initial} version={null} allSkills={skills} />);
     expect(screen.getByRole('status').textContent).toContain('1 selected');
 
     await user.type(screen.getByRole('searchbox', { name: 'Filter skills' }), 'ru');
@@ -301,13 +305,13 @@ describe('ProfileForm skills filter and save', () => {
   it('does not submit the profile when Enter is pressed in the filter', async () => {
     const user = userEvent.setup();
     const { saveProfile } = await import('@/app/actions/profile');
-    render(<ProfileForm initial={initial} allSkills={skills} />);
+    render(<ProfileForm initial={initial} version={null} allSkills={skills} />);
     await user.type(screen.getByRole('searchbox', { name: 'Filter skills' }), 'ru{Enter}');
     expect(saveProfile).not.toHaveBeenCalled();
   });
 
   it('leaves Save available before anything has changed', () => {
-    render(<ProfileForm initial={initial} allSkills={skills} />);
+    render(<ProfileForm initial={initial} version={null} allSkills={skills} />);
     const save = screen.getByRole('button', { name: /save profile/i }) as HTMLButtonElement;
     expect(save.disabled).toBe(false);
   });
@@ -315,7 +319,7 @@ describe('ProfileForm skills filter and save', () => {
   it('accepts an international phone number', async () => {
     const user = userEvent.setup();
     const { saveProfile } = await import('@/app/actions/profile');
-    render(<ProfileForm initial={initial} allSkills={skills} />);
+    render(<ProfileForm initial={initial} version={null} allSkills={skills} />);
     await user.type(screen.getByLabelText('Phone number'), '+256 743 535 678');
     await user.click(screen.getByRole('button', { name: /save profile/i }));
     await vi.waitFor(() => expect(saveProfile).toHaveBeenCalled(), { timeout: 5000 });

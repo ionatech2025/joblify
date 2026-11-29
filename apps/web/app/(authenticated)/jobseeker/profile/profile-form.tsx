@@ -24,9 +24,12 @@ export type ProfileFormValues = z.infer<typeof StrictProfileSchema>;
 
 export function ProfileForm({
   initial,
+  version,
   allSkills,
 }: {
   initial: ProfileFormValues;
+  /** When the profile was last saved; null before the first save. */
+  version: string | null;
   allSkills: Array<{ slug: string; label: string }>;
 }) {
   const hydrated = useHydrated();
@@ -67,6 +70,7 @@ export function ProfileForm({
     watch,
     reset,
     initial,
+    version,
     onRestore: () => setRestoredDraft(true),
   });
 

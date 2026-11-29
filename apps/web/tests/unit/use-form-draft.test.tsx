@@ -16,7 +16,7 @@ const draft = { headline: 'Alice’s half-typed headline' };
 function mountForm() {
   const reset = vi.fn();
   const onRestore = vi.fn();
-  const store = { getState: () => ({ draft, update: vi.fn() }) };
+  const store = { getState: () => ({ draft, update: vi.fn(), clear: vi.fn() }) };
   const watch = vi.fn(() => ({ unsubscribe: vi.fn() }));
   renderHook(() =>
     useFormDraft<Values>({

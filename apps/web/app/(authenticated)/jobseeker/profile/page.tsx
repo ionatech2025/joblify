@@ -37,6 +37,7 @@ export default async function JobseekerProfilePage() {
       <ConsoleWidth className="max-w-5xl py-3">
         <ProfileForm
           allSkills={allSkills}
+          version={profile?.updatedAt.toISOString() ?? null}
           initial={{
             profileType: profile?.profileType ?? 'EMPLOYABLE',
             headline: profile?.headline ?? '',
