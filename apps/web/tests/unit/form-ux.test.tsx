@@ -9,7 +9,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { Component, type ReactNode } from 'react';
 import type * as Navigation from 'next/navigation';
 import { renderToString } from 'react-dom/server';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Field, Input } from '@/app/components/ui/form';
 import { Button } from '@/app/components/ui/button';
@@ -127,6 +127,43 @@ describe('ApplyForm', () => {
     expect(screen.queryByText('Please confirm you agree before submitting.')).not.toBeNull();
     await user.click(screen.getByRole('checkbox'));
     expect(screen.queryByText('Please confirm you agree before submitting.')).toBeNull();
+  });
+
+  async function submitFilled(user: ReturnType<typeof userEvent.setup>) {
+    await user.selectOptions(screen.getByRole('combobox', { name: /resume/i }), 'r1');
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: /submit application/i }));
+  }
+
+  it.each([
+    ['a dropped connection', new TypeError('Failed to fetch')],
+    [
+      'a server fault',
+      new Error(
+        'An error occurred in the Server Components render. The specific message is omitted in production builds to avoid leaking sensitive details. A digest property is included on this error instance which may provide additional details about the nature of the error.',
+      ),
+    ],
+  ])('explains %s in plain words and asks for a retry', async (_, err) => {
+    const user = userEvent.setup();
+    submit.mockRejectedValue(err);
+    render(<ApplyForm {...props} />);
+    await submitFilled(user);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).not.toMatch(/Failed to fetch|Server Components|digest/);
+    expect(alert.textContent).toMatch(/submit again/i);
+  });
+
+  it('tells a retry that finds the application it was received, and links to it', async () => {
+    const user = userEvent.setup();
+    submit.mockResolvedValue({ ok: true, data: 'already-applied' });
+    render(<ApplyForm {...props} />);
+    await submitFilled(user);
+
+    const status = await screen.findByRole('status');
+    expect(status.textContent).toMatch(/received/i);
+    expect(within(status).getByRole('link').getAttribute('href')).toBe('/jobseeker/applications');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says how much of the cover letter is left only near the limit', async () => {

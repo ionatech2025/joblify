@@ -217,7 +217,7 @@ describe('submitApplication', () => {
         clientVersion: 'test',
       }),
     );
-    expect(await submitApplication(fd())).toEqual({ ok: true, data: undefined });
+    expect(await submitApplication(fd())).toEqual({ ok: true, data: 'already-applied' });
   });
 
   it('rejects a job that is not live', async () => {
@@ -260,13 +260,11 @@ describe('submitApplication', () => {
     expect(m.appCreate).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects a second application to the same job', async () => {
+  it('tells a retry that finds the application that it was received, and creates nothing', async () => {
     m.appFindUnique.mockResolvedValue({ id: 'existing-app' });
-    expect(await submitApplication(fd())).toMatchObject({
-      ok: false,
-      error: expect.stringMatching(/already applied/i),
-    });
+    expect(await submitApplication(fd())).toEqual({ ok: true, data: 'already-applied' });
     expect(m.appCreate).not.toHaveBeenCalled();
+    expect(m.applyLimit).not.toHaveBeenCalled();
   });
 
   it('accepts a letter that fits the 5,000-character counter though the browser sends CRLF', async () => {
@@ -275,10 +273,7 @@ describe('submitApplication', () => {
     expect(asTyped).toHaveLength(5000);
     const sent = asTyped.replaceAll('\n', '\r\n');
 
-    expect(await submitApplication(fd({ coverLetter: sent }))).toEqual({
-      ok: true,
-      data: undefined,
-    });
+    expect(await submitApplication(fd({ coverLetter: sent }))).toMatchObject({ ok: true });
     expect(m.appCreate.mock.calls[0]![0].data.coverLetter).toBe(asTyped);
   });
 
