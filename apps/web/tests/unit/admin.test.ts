@@ -27,16 +27,25 @@ const m = vi.hoisted(() => {
     reportFindUnique: vi.fn(),
     reportUpdateMany: vi.fn(),
     jobUpdate: vi.fn(),
+    jobFindMany: vi.fn(),
+    jobUpdateMany: vi.fn(),
     reindexJob: vi.fn(),
     afterCallbacks: [] as Array<() => unknown>,
   };
 });
 
 vi.mock('@/lib/auth', () => ({ requireRole: m.requireRole, AuthError: m.AuthError }));
+const tx = () => ({
+  companyProfile: { updateMany: m.profileUpdateMany },
+  notification: { create: m.notifCreate, createMany: m.notifCreateMany },
+  jobReport: { updateMany: m.reportUpdateMany },
+  jobPost: { update: m.jobUpdate, findMany: m.jobFindMany, updateMany: m.jobUpdateMany },
+});
 vi.mock('@/lib/db', () => ({
   db: {
     companyProfile: { findUnique: m.profileFindUnique, findFirst: m.profileFindFirst },
     jobReport: { findUnique: m.reportFindUnique },
+    $transaction: (fn: (t: unknown) => unknown) => fn(tx()),
   },
 }));
 vi.mock('@/lib/search/index-job', () => ({ reindexJob: m.reindexJob }));
@@ -57,19 +66,17 @@ vi.mock('@/lib/audit', () => ({
     fn: (tx: unknown) => unknown,
   ) => {
     m.auditMeta.push(meta);
-    return fn({
-      companyProfile: { updateMany: m.profileUpdateMany },
-      notification: { create: m.notifCreate, createMany: m.notifCreateMany },
-      jobReport: { updateMany: m.reportUpdateMany },
-      jobPost: { update: m.jobUpdate },
-    });
+    return fn(tx());
+  },
+  recordAudit: async (_tx: unknown, _ctx: unknown, meta: { after?: (r: unknown) => unknown }) => {
+    m.auditMeta.push(meta);
   },
 }));
 vi.mock('next/cache', () => ({ updateTag: m.updateTag }));
 vi.mock('next/headers', () => ({ headers: async () => new Map() }));
 vi.mock('@/lib/observability/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 
-import { verifyCompany, resolveJobReport } from '@/app/actions/admin';
+import { verifyCompany, resolveJobReport, revokeCompanyVerification } from '@/app/actions/admin';
 import { updateCompanyProfile } from '@/app/actions/company';
 
 const PROFILE_ID = '11111111-1111-1111-1111-111111111111';
@@ -89,6 +96,8 @@ beforeEach(() => {
   m.profileUpdateMany.mockResolvedValue({ count: 1 });
   m.notifCreate.mockResolvedValue({});
   m.notifCreateMany.mockResolvedValue({ count: 0 });
+  m.jobFindMany.mockResolvedValue([]);
+  m.jobUpdateMany.mockResolvedValue({ count: 0 });
   m.isEmailSuppressed.mockResolvedValue(false);
   m.sendEmail.mockResolvedValue({});
 });
@@ -410,5 +419,134 @@ describe('resolveJobReport', () => {
   it('reports an unknown id as an expected failure', async () => {
     m.reportFindUnique.mockResolvedValue(null);
     expect(await resolveJobReport('nope', { outcome: 'DISMISSED' })).toMatchObject({ ok: false });
+  });
+});
+
+// A company verified in good faith turns out to run a scam. Revoking it must
+// take its jobs out of search, warn the people who applied, tell the company
+// why, and stop it acting as a verified employer.
+describe('revokeCompanyVerification', () => {
+  const LIVE_JOBS = [
+    {
+      id: 'job1',
+      title: 'Quick money job',
+      applications: [{ jobSeekerId: 'seeker1' }, { jobSeekerId: 'seeker2' }],
+    },
+    { id: 'job2', title: 'Data entry from home', applications: [{ jobSeekerId: 'seeker3' }] },
+  ];
+  const revoke = (reason: string | undefined = 'Asks applicants for a registration fee') =>
+    revokeCompanyVerification(PROFILE_ID, reason as string, LOADED_AT);
+
+  beforeEach(() => {
+    m.profileFindUnique.mockResolvedValue({
+      id: PROFILE_ID,
+      userId: 'company1',
+      companyName: 'Acme Inc',
+      verificationStatus: 'VERIFIED',
+    });
+    m.jobFindMany.mockResolvedValue(LIVE_JOBS);
+    m.jobUpdateMany.mockResolvedValue({ count: 2 });
+    m.reindexJob.mockResolvedValue(undefined);
+  });
+
+  it('is admin-only', async () => {
+    m.requireRole.mockRejectedValue(new m.AuthError('FORBIDDEN'));
+    await expect(revoke()).rejects.toThrow();
+    expect(m.profileUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, '', '   '])('refuses to revoke without a reason (%j)', async (reason) => {
+    expect(await revoke(reason)).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/reason/i),
+    });
+    expect(m.profileUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, 'not a date'])(
+    'refuses a revocation not bound to the version the admin saw (%j)',
+    async (loadedAt) => {
+      const res = await revokeCompanyVerification(PROFILE_ID, 'Scam', loadedAt as string);
+      expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/reload/i) });
+      expect(m.profileUpdateMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects the company with the reason it will read on the setup page', async () => {
+    expect(await revoke()).toEqual({ ok: true, data: undefined });
+    expect(m.profileUpdateMany).toHaveBeenCalledWith({
+      where: { id: PROFILE_ID, verificationStatus: 'VERIFIED', updatedAt: new Date(LOADED_AT) },
+      data: {
+        verificationStatus: 'REJECTED',
+        rejectionReason: 'Asks applicants for a registration fee',
+        reviewedAt: expect.any(Date),
+      },
+    });
+  });
+
+  it('takes its published jobs out of search', async () => {
+    await revoke();
+    expect(m.jobFindMany.mock.calls[0]![0].where).toEqual({
+      companyId: 'company1',
+      status: 'PUBLISHED',
+      deletedAt: null,
+    });
+    expect(m.jobUpdateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['job1', 'job2'] } },
+      data: { status: 'ARCHIVED' },
+    });
+    expect(m.updateTag).toHaveBeenCalledWith('jobs');
+    expect(m.updateTag).toHaveBeenCalledWith('job:job1');
+    expect(m.updateTag).toHaveBeenCalledWith('job:job2');
+    expect(m.updateTag).toHaveBeenCalledWith('company:company1');
+    expect(m.updateTag).toHaveBeenCalledWith('companies');
+    expect(m.reindexJob).not.toHaveBeenCalled();
+    for (const fn of m.afterCallbacks) await fn();
+    expect(m.reindexJob).toHaveBeenCalledWith('job1');
+    expect(m.reindexJob).toHaveBeenCalledWith('job2');
+  });
+
+  it('warns every applicant of those jobs not to send money', async () => {
+    await revoke();
+    const { data } = m.notifCreateMany.mock.calls[0]![0];
+    expect(data.map((n: { userId: string }) => n.userId)).toEqual(['seeker1', 'seeker2', 'seeker3']);
+    expect(data[2]).toMatchObject({ kind: 'SYSTEM', payload: { jobId: 'job2' } });
+    expect(data[2].payload.message).toMatch(/Data entry from home.*safety review.*do not send money/i);
+    expect(m.updateTag).toHaveBeenCalledWith('user:seeker3:notifications');
+  });
+
+  it('tells the company why, and audits the revocation as its own action', async () => {
+    await revoke();
+    const notif = m.notifCreate.mock.calls[0]![0].data;
+    expect(notif).toMatchObject({ userId: 'company1', kind: 'ACCOUNT_UPDATE' });
+    expect(notif.payload.message).toMatch(/Acme Inc is no longer verified/);
+    expect(notif.payload.message).toContain('Reason: Asks applicants for a registration fee');
+    expect(m.updateTag).toHaveBeenCalledWith('user:company1:notifications');
+    const audit = m.auditMeta.find((a) => (a as { action?: string }).action === 'COMPANY_VERIFICATION_REVOKED');
+    expect(audit).toMatchObject({ entity: 'company_profile', entityId: PROFILE_ID });
+    expect(audit!.after!(undefined)).toEqual({
+      verificationStatus: 'REJECTED',
+      reason: 'Asks applicants for a registration fee',
+      archivedJobIds: ['job1', 'job2'],
+    });
+  });
+
+  it('refuses a stale revocation (already revoked, or changed since the admin loaded it)', async () => {
+    m.profileUpdateMany.mockResolvedValue({ count: 0 });
+    expect(await revoke()).toEqual({
+      ok: false,
+      error: 'This company changed or was reviewed since you loaded the page. Reload to see the latest.',
+    });
+    expect(m.jobUpdateMany).not.toHaveBeenCalled();
+    expect(m.notifCreate).not.toHaveBeenCalled();
+    expect(m.notifCreateMany).not.toHaveBeenCalled();
+    expect(m.updateTag).not.toHaveBeenCalled();
+    expect(m.afterCallbacks).toHaveLength(0);
+  });
+
+  it('reports an unknown company as an expected failure', async () => {
+    m.profileFindUnique.mockResolvedValue(null);
+    expect(await revoke()).toMatchObject({ ok: false, error: expect.stringMatching('not found') });
+    expect(m.profileUpdateMany).not.toHaveBeenCalled();
   });
 });
