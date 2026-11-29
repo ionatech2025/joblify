@@ -363,6 +363,8 @@ table originally tracked is now fixed:
   `employer-setup-form.tsx`, `company-settings-form.tsx`, mirroring
   `apply-draft.ts` but with a flat (non-keyed) store per form and RHF
   `watch`/`reset` wiring instead of controlled inputs.
+  On 2026-11-29 the résumé builder (`builder-form.tsx`) and the job edit form
+  (`edit-job-form.tsx`, keyed per job) joined them.
 - **Skeleton shape mismatches** — dedicated `loading.tsx` added for all 10
   routes originally listed (employer-setup, post-job, edit-job, company
   settings, applicants board, both chat-detail routes, onboarding, profile,

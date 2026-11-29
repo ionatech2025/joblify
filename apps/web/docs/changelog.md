@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-11-29 — Sign-in, session expiry and offline resilience
+
+- **Sign-in and sign-up never go blank:** while Clerk's card loads, the page shows its heading
+  ("Sign in to Joblify", "Create your Joblify account"). If Clerk's script fails to load, or has
+  not loaded after 20 seconds, the page says sign-in (or sign-up) could not load and offers
+  Retry. Before, a blocked or unreachable script left a hidden skeleton on screen forever.
+- **A lapsed session no longer downloads the sign-in page:** the data export and the bio coach
+  answer a signed-out request with 401 instead of a redirect to `/sign-in`. The export button
+  says the session has ended, links to sign in again and come back, and downloads nothing.
+  Before, it reported success and saved the sign-in page as the person's data export.
+- **Work history and job edits are kept as drafts:** the résumé builder's work history and the
+  job edit form keep what was typed through leaving the page or a save that a lapsed session
+  sent to sign-in, like the profile and post-a-job forms. A draft goes back only to the person
+  who typed it, is dropped once newer changes have been saved, and is removed once saved. Job
+  drafts are kept per job.
+- **Offline page reachable:** the service worker now registers in production (it waited for a
+  load event that had already fired). Each deploy installs a new worker that drops the previous
+  deploy's cached files, so the cache no longer grows with every release. The offline page no
+  longer says visited pages may still be available, since pages are never cached.
+- **Command palette:** its results pass axe (they were list items inside a listbox: four rules,
+  54 nodes in Chromium). A jobseeker sees only the jobseeker pages and a company only the company pages,
+  so "Post a job" no longer sends a jobseeker into employer setup. A signed-out visitor sees
+  neither.
+- **404 title:** the not-found page is titled "Page not found · Joblify", not the home page's
+  title.
+
 ## 2026-11-29 — Admins can revoke a verified company
 
 - **Revoke a company:** the admin page lists the 50 most recently verified companies with their
