@@ -34,7 +34,10 @@ export default function ResourcesPage() {
               Write a clear title and detailed description — AI extracts the required skills on
               save.
             </li>
-            <li>Move applicants through the pipeline and keep private notes per candidate.</li>
+            <li>
+              Move applicants through the pipeline and keep team notes per candidate (the candidate
+              can request a copy).
+            </li>
             <li>Add a logo and company details so your posts stand out in search.</li>
           </ul>
         </section>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useOptimistic, useRef, useState, useTransition } from 'react';
+import { useEffect, useId, useOptimistic, useRef, useState, useTransition } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Users } from 'lucide-react';
 import type { ApplicationStatus } from '@prisma/client';
@@ -63,6 +63,7 @@ export function ApplicantsBoard({
     current.map((r) => (r.id === patch.id ? { ...r, ...patch } : r)),
   );
   const [, startTransition] = useTransition();
+  const notesHintId = useId();
   const stages = showClosed ? STAGES : STAGES.filter((s) => !CLOSED.includes(s.status));
 
   const focusAfterMove = useRef<string | null>(null);
@@ -110,59 +111,75 @@ export function ApplicantsBoard({
     );
 
   return (
-    <KanbanBoard>
-      {stages.map((stage) => {
-        const items = rows.filter((r) => r.status === stage.status);
-        const scored = items.filter((r) => r.matchScore !== null);
-        const avg =
-          scored.length > 0
-            ? Math.round(
-                (scored.reduce((n, r) => n + (r.matchScore ?? 0), 0) / scored.length) * 100,
-              )
-            : null;
+    <>
+      {/* GDPR Art. 15: notes about a candidate are their personal data, and
+          the data export (workflows/gdpr-export.workflow.ts) includes them. */}
+      <p id={notesHintId} className="text-fg-muted m-0 mb-2 text-[12px]">
+        Notes are for your team, but the candidate can get a copy of these notes if they request
+        their data.
+      </p>
+      <KanbanBoard>
+        {stages.map((stage) => {
+          const items = rows.filter((r) => r.status === stage.status);
+          const scored = items.filter((r) => r.matchScore !== null);
+          const avg =
+            scored.length > 0
+              ? Math.round(
+                  (scored.reduce((n, r) => n + (r.matchScore ?? 0), 0) / scored.length) * 100,
+                )
+              : null;
 
-        return (
-          <KanbanColumn
-            key={stage.status}
-            title={stage.label}
-            count={items.length}
-            aggregate={avg === null ? undefined : `Avg match ${avg}%`}
-            // Splitting the column by match strength turns "9 shortlisted" into
-            // "9 shortlisted, and here's whether they're any good".
-            segments={[
-              {
-                tone: 'success',
-                label: 'strong match',
-                count: scored.filter((r) => matchTone(r.matchScore ?? 0) === 'success').length,
-              },
-              {
-                tone: 'warn',
-                label: 'partial match',
-                count: scored.filter((r) => matchTone(r.matchScore ?? 0) === 'warn').length,
-              },
-              {
-                tone: 'neutral',
-                label: 'low match',
-                count: scored.filter((r) => matchTone(r.matchScore ?? 0) === 'neutral').length,
-              },
-            ]}
-          >
-            {items.map((r) => (
-              <ApplicantCard key={r.id} row={r} onStatus={changeStatus} onPatch={patchRow} />
-            ))}
-          </KanbanColumn>
-        );
-      })}
-    </KanbanBoard>
+          return (
+            <KanbanColumn
+              key={stage.status}
+              title={stage.label}
+              count={items.length}
+              aggregate={avg === null ? undefined : `Avg match ${avg}%`}
+              // Splitting the column by match strength turns "9 shortlisted" into
+              // "9 shortlisted, and here's whether they're any good".
+              segments={[
+                {
+                  tone: 'success',
+                  label: 'strong match',
+                  count: scored.filter((r) => matchTone(r.matchScore ?? 0) === 'success').length,
+                },
+                {
+                  tone: 'warn',
+                  label: 'partial match',
+                  count: scored.filter((r) => matchTone(r.matchScore ?? 0) === 'warn').length,
+                },
+                {
+                  tone: 'neutral',
+                  label: 'low match',
+                  count: scored.filter((r) => matchTone(r.matchScore ?? 0) === 'neutral').length,
+                },
+              ]}
+            >
+              {items.map((r) => (
+                <ApplicantCard
+                  key={r.id}
+                  row={r}
+                  notesHintId={notesHintId}
+                  onStatus={changeStatus}
+                  onPatch={patchRow}
+                />
+              ))}
+            </KanbanColumn>
+          );
+        })}
+      </KanbanBoard>
+    </>
   );
 }
 
 function ApplicantCard({
   row,
+  notesHintId,
   onStatus,
   onPatch,
 }: {
   row: Row;
+  notesHintId: string;
   onStatus: (id: string, s: ApplicationStatus) => void;
   onPatch: (patch: RowPatch) => void;
 }) {
@@ -257,10 +274,11 @@ function ApplicantCard({
           setNoteState('idle');
         }}
         onBlur={saveNote}
-        placeholder="Private notes…"
+        placeholder="Notes for your team…"
         rows={2}
         maxLength={5000}
         aria-label={`Notes for ${name}`}
+        aria-describedby={notesHintId}
         className="mt-1.5 resize-y px-2 py-1 text-[12px]"
       />
       <span aria-live="polite" className="text-[11px]">
