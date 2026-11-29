@@ -684,7 +684,10 @@ describe('DirtyBar and EditJobForm actions', () => {
     );
 
     await user.click(screen.getByRole('button', { name: /^delete$/i }));
-    expect(confirmSpy).toHaveBeenCalled();
+    // Deleting closes the open applications, so the confirm must not promise they are kept.
+    expect(confirmSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/applications are closed.*Archived/),
+    );
     await vi.waitFor(() => expect(archiveJobMock).toHaveBeenCalledWith('job_99', { force: true }));
     const alert = await screen.findByRole('alert', {}, { timeout: 5000 });
     expect(alert.textContent).toContain('Database locked.');

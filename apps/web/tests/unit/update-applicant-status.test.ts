@@ -139,6 +139,20 @@ describe('updateApplicantStatus', () => {
     expect(m.send).not.toHaveBeenCalled();
   });
 
+  it('refuses to move an applicant on a deleted job, and sends the candidate nothing', async () => {
+    m.appFindFirst.mockResolvedValue({
+      ...APPLICATION,
+      status: 'REJECTED',
+      jobPost: { ...APPLICATION.jobPost, deletedAt: new Date('2026-11-28T00:00:00Z') },
+    });
+    const res = await updateApplicantStatus(APP_ID, 'INTERVIEW_SCHEDULED', 'REJECTED');
+    await runAfter();
+    expect(res).toEqual({ ok: false, error: expect.stringMatching(/deleted/i) });
+    expect(m.appUpdateMany).not.toHaveBeenCalled();
+    expect(m.notifCreate).not.toHaveBeenCalled();
+    expect(m.send).not.toHaveBeenCalled();
+  });
+
   it('refuses a company whose verification was revoked, and sends the candidate nothing', async () => {
     m.queryRaw.mockResolvedValue([{ verificationStatus: 'REJECTED' }]);
     const res = await updateApplicantStatus(APP_ID, 'INTERVIEW_SCHEDULED', 'SUBMITTED');

@@ -73,6 +73,21 @@ describe('ApplicantsBoard', () => {
   const notesFor = (name: string) =>
     screen.getByRole('textbox', { name: `Notes for ${name}` }) as HTMLTextAreaElement;
 
+  it('shows a read-only board with no stage controls and notes nobody can edit', () => {
+    render(
+      <ApplicantsBoard
+        applications={[withNote('Call back'), row('b', 'Bo', 'SHORTLISTED')]}
+        showClosed={false}
+        readOnly
+      />,
+    );
+    expect(within(column('Shortlisted')).getByText('Bo')).toBeTruthy();
+    expect(stageControl('a')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Advance|Move) / })).toBeNull();
+    expect(notesFor('Ada').readOnly).toBe(true);
+    expect(notesFor('Ada').value).toBe('Call back');
+  });
+
   it('shows a note saved elsewhere and never saves the stale one over it', async () => {
     const user = userEvent.setup();
     const { rerender } = render(

@@ -1,9 +1,11 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import type { ReactNode } from 'react';
 import { prerender } from 'react-dom/static';
+import { fakeModel, matches } from './helpers/fake-prisma';
 
 type Row = {
   id: string;
+  jobPostId: string;
   status: string;
   appliedAt: Date;
   matchScore: number | null;
@@ -20,35 +22,34 @@ type Row = {
   };
 };
 
-const m = vi.hoisted(() => ({ rows: [] as Row[] }));
+type Job = {
+  id: string;
+  companyId: string;
+  title: string;
+  status: string;
+  deletedAt: Date | null;
+  chatArea: { id: string } | null;
+};
 
-// Prisma's semantics for the one filter under test: `jobSeeker: { deletedAt: null }`
-// keeps only applicants whose account still exists.
-function matching(where: { jobSeeker?: { deletedAt?: null } }): Row[] {
-  return where.jobSeeker?.deletedAt === null
-    ? m.rows.filter((r) => r.jobSeeker.deletedAt === null)
-    : m.rows;
-}
+const m = vi.hoisted(() => ({ rows: [] as unknown[], job: {} as unknown }));
 
 vi.mock('@/lib/auth', () => ({ requireRole: vi.fn(async () => ({ id: 'company-1' })) }));
 vi.mock('@/lib/db', () => ({
   db: {
     jobPost: {
-      findFirst: vi.fn(async () => ({
-        id: 'job-1',
-        title: 'Engineer',
-        chatArea: { id: 'area-1' },
-      })),
+      findFirst: vi.fn(async ({ where }) => (matches(m.job, where) ? m.job : null)),
       findMany: vi.fn(async () => [{ id: 'job-1' }]),
     },
     jobApplication: {
-      count: vi.fn(async ({ where }) => matching(where).length),
-      findMany: vi.fn(async ({ where }) => matching(where)),
+      count: vi.fn((args) => fakeModel(m.rows as Row[]).count(args)),
+      findMany: vi.fn((args) => fakeModel(m.rows as Row[]).findMany(args)),
     },
   },
 }));
 vi.mock('next/navigation', () => ({
-  notFound: vi.fn(),
+  notFound: vi.fn(() => {
+    throw new Error('NEXT_NOT_FOUND');
+  }),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => '/company/applicants/job-1',
   useSearchParams: () => new URLSearchParams(),
@@ -56,10 +57,12 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/app/company/applicants/[jobId]/applicants-board', () => ({
   ApplicantsBoard: ({
     applications,
+    readOnly,
   }: {
     applications: Array<{ id: string; seeker: { firstName: string; email: string } }>;
+    readOnly?: boolean;
   }) => (
-    <ul>
+    <ul data-read-only={readOnly ? 'yes' : 'no'}>
       {applications.map((a) => (
         <li key={a.id}>
           {a.seeker.firstName} {a.seeker.email}
@@ -77,10 +80,23 @@ async function html(node: ReactNode): Promise<string> {
   return (await new Response(prelude).text()).replaceAll('<!-- -->', '');
 }
 
-function row(id: string, firstName: string, deletedAt: Date | null): Row {
+const board = async (searchParams: Record<string, string> = {}) =>
+  html(
+    await ApplicantsPage({
+      params: Promise.resolve({ jobId: 'job-1' }),
+      searchParams: Promise.resolve(searchParams),
+    }),
+  );
+
+function row(
+  id: string,
+  firstName: string,
+  over: { status?: string; deletedAt?: Date | null } = {},
+): Row {
   return {
     id,
-    status: 'SUBMITTED',
+    jobPostId: 'job-1',
+    status: over.status ?? 'SUBMITTED',
     appliedAt: new Date('2026-11-20T00:00:00Z'),
     matchScore: null,
     coverLetter: null,
@@ -91,25 +107,57 @@ function row(id: string, firstName: string, deletedAt: Date | null): Row {
       firstName,
       lastName: null,
       email: `${firstName.toLowerCase()}@x.test`,
-      deletedAt,
+      deletedAt: over.deletedAt ?? null,
       jobSeekerProfile: null,
     },
   };
 }
 
+function job(over: Partial<Job> = {}): Job {
+  return {
+    id: 'job-1',
+    companyId: 'company-1',
+    title: 'Engineer',
+    status: 'PUBLISHED',
+    deletedAt: null,
+    chatArea: { id: 'area-1' },
+    ...over,
+  };
+}
+
 beforeEach(() => {
-  m.rows = [row('a', 'Ada', null), row('b', 'Gone', new Date('2026-11-28T00:00:00Z'))];
+  m.job = job();
+  m.rows = [row('a', 'Ada'), row('b', 'Gone', { deletedAt: new Date('2026-11-28T00:00:00Z') })];
 });
 
 describe('/company/applicants/[jobId]', () => {
   it('leaves a candidate who deleted their account off the board at once', async () => {
-    const out = await html(
-      await ApplicantsPage({
-        params: Promise.resolve({ jobId: 'job-1' }),
-        searchParams: Promise.resolve({}),
-      }),
-    );
+    const out = await board();
     expect(out).toContain('Ada ada@x.test');
     expect(out).not.toContain('gone@x.test');
+  });
+
+  it("keeps a deleted job's board open, read-only, with the applications it closed", async () => {
+    m.job = job({ status: 'ARCHIVED', deletedAt: new Date('2026-11-28T00:00:00Z') });
+    m.rows = [row('a', 'Ada', { status: 'REJECTED' }), row('c', 'Cy', { status: 'HIRED' })];
+    const out = await board();
+    expect(out).toContain('Ada ada@x.test');
+    expect(out).toContain('Cy cy@x.test');
+    expect(out).toContain('data-read-only="yes"');
+    expect(out).toMatch(/deleted, so its applicants are read-only/);
+    expect(out).not.toContain('href="/company/jobs/job-1/edit"');
+  });
+
+  it("shows an archived job's applicants read-only", async () => {
+    m.job = job({ status: 'ARCHIVED' });
+    const out = await board();
+    expect(out).toContain('Ada ada@x.test');
+    expect(out).toContain('data-read-only="yes"');
+    expect(out).toMatch(/archived, so its applicants are read-only/);
+  });
+
+  it('lets the recruiter act on a live job', async () => {
+    const out = await board();
+    expect(out).toContain('data-read-only="no"');
   });
 });
