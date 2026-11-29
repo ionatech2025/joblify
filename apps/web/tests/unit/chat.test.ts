@@ -34,6 +34,7 @@ const m = vi.hoisted(() => {
     userFindFirst: vi.fn(),
     partFindUnique: vi.fn(),
     appFindFirst: vi.fn(),
+    subFindUnique: vi.fn(),
     queryRaw: vi.fn(),
     msgCreate: vi.fn(),
     areaUpdate: vi.fn(),
@@ -67,6 +68,7 @@ vi.mock('@/lib/db', () => ({
     companyProfile: { findUnique: m.companyFindUnique },
     user: { findFirst: m.userFindFirst },
     jobApplication: { findFirst: m.appFindFirst },
+    companySubscription: { findUnique: m.subFindUnique },
     chatParticipant: { findUnique: m.partFindUnique },
     chatMessage: { create: m.msgCreate },
     $transaction: m.transaction,
@@ -108,6 +110,7 @@ beforeEach(() => {
     jobSeekerProfile: { profileType: 'EMPLOYABLE' },
   });
   m.partFindUnique.mockResolvedValue(null);
+  m.subFindUnique.mockResolvedValue(null);
   m.areaCreate.mockResolvedValue({ id: 'area1' });
   m.partCreate.mockResolvedValue({});
   m.notifCreate.mockResolvedValue({});
@@ -240,6 +243,41 @@ describe('addChatParticipant', () => {
       error: expect.stringMatching('virtual-intern'),
     });
     expect(m.partCreate).not.toHaveBeenCalled();
+  });
+
+  // The directory offered "Add to VI chat" on every public virtual intern, so a
+  // company could seat a stranger in its group chat without asking.
+  it('refuses a virtual intern who does not subscribe to the company as one', async () => {
+    m.areaFindFirst.mockResolvedValue({ id: 'vi1', kind: 'VIRTUAL_INTERN', title: 'VI' });
+    m.userFindFirst.mockResolvedValue({
+      id: 'seeker1',
+      jobSeekerProfile: { profileType: 'VIRTUAL_INTERN' },
+    });
+    m.subFindUnique.mockResolvedValue(null);
+    expect(await addChatParticipant('vi1', 'seeker1')).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/subscribe/),
+    });
+    expect(m.subFindUnique.mock.calls[0]![0].where).toEqual({
+      companyId_jobSeekerId_profileType: {
+        companyId: 'company1',
+        jobSeekerId: 'seeker1',
+        profileType: 'VIRTUAL_INTERN',
+      },
+    });
+    expect(m.partCreate).not.toHaveBeenCalled();
+    expect(m.notifCreate).not.toHaveBeenCalled();
+  });
+
+  it('seats a virtual intern who subscribes to the company as one', async () => {
+    m.areaFindFirst.mockResolvedValue({ id: 'vi1', kind: 'VIRTUAL_INTERN', title: 'VI' });
+    m.userFindFirst.mockResolvedValue({
+      id: 'seeker1',
+      jobSeekerProfile: { profileType: 'VIRTUAL_INTERN' },
+    });
+    m.subFindUnique.mockResolvedValue({ id: 'sub1' });
+    expect(await addChatParticipant('vi1', 'seeker1')).toEqual({ ok: true, data: undefined });
+    expect(m.partCreate).toHaveBeenCalledWith({ data: { chatAreaId: 'vi1', userId: 'seeker1' } });
   });
 
   it('is idempotent when the seeker is already a participant', async () => {

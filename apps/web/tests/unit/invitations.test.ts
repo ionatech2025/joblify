@@ -209,8 +209,31 @@ describe('inviteJobseeker', () => {
     expect(m.invUpdate.mock.calls[0]![0].data.expiresAt.getTime()).toBeGreaterThan(Date.now());
   });
 
-  it('re-arms a previously declined invitation instead of creating a new one', async () => {
-    m.invFindUnique.mockResolvedValue({ id: 'inv1', status: 'DECLINED' });
+  // A seeker who said no should not get the same company's invitation again
+  // the next minute, as a fresh notification each time.
+  it('refuses to invite again within 30 days of a decline', async () => {
+    m.invFindUnique.mockResolvedValue({
+      id: 'inv1',
+      status: 'DECLINED',
+      respondedAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000),
+      expiresAt: future(),
+    });
+    expect(await inviteJobseeker('seeker1', 'EMPLOYABLE')).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/declined/),
+    });
+    expect(m.invUpdate).not.toHaveBeenCalled();
+    expect(m.invCreate).not.toHaveBeenCalled();
+    expect(m.notifCreate).not.toHaveBeenCalled();
+  });
+
+  it('re-arms a declined invitation once 30 days have passed, instead of creating a new one', async () => {
+    m.invFindUnique.mockResolvedValue({
+      id: 'inv1',
+      status: 'DECLINED',
+      respondedAt: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000),
+      expiresAt: past(),
+    });
     await inviteJobseeker('seeker1', 'EMPLOYABLE');
     expect(m.invCreate).not.toHaveBeenCalled();
     const arg = m.invUpdate.mock.calls[0]![0];
