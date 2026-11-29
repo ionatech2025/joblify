@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-11-29 — Admins can revoke a verified company
+
+- **Revoke a company:** the admin page lists the 50 most recently verified companies with their
+  live job count. Revoke asks for a reason and sets the company to rejected with it. The company
+  console then sends the company to `/employer-setup`, which shows the reason and lets it
+  resubmit. Removing a reported job can revoke its company in the same decision, with the same
+  reason.
+- **What a revocation does:** the company's published jobs are archived, so they leave search,
+  the job pages and the digest. Everyone who applied to them gets the safety warning a job removal
+  already sends. The company is told why in a notification. Archived jobs are kept, so a company
+  cleared on appeal can publish them again once it is verified.
+- **A revoked company is cut off:** nobody can post in its job or virtual-intern chats, and the
+  candidate's chat page says the employer is no longer verified. Posting, publishing, inviting and
+  sharing were already limited to verified companies. A publish that races a revocation now
+  re-checks verification under a lock in its own write, so it can no longer leave a live job.
+- **The company is told why a job was removed:** the notification for a removed job now includes
+  the admin's reason.
+- **Race-safe and audited:** a revocation from the list applies only to the profile version the
+  page loaded, and one from a report only while the company is still verified, so a second admin
+  or a stale tab is refused. It is audited as the new `COMPANY_VERIFICATION_REVOKED` action
+  (migration `20261129120000_audit_action_company_verification_revoked`, expand-only).
+
 ## 2026-11-29 — Account and privacy integrity
 
 - **Hiring needs its own account:** the employer setup form no longer turns an admin, or a

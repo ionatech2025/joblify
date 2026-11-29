@@ -149,6 +149,8 @@ await withAudit(
 
 The mutation and the audit row are written in the same transaction — if either fails, both roll back.
 
+A step that owns its own audit row and runs inside another action's transaction calls `recordAudit(tx, ctx, meta)` instead, so the row still lands in that transaction. The company revocation in `app/actions/admin.ts` does this, because it runs alone and inside a job-report resolution.
+
 **Adding a new `AuditAction`**: add the enum value in `prisma/schema.prisma`, run `bunx prisma migrate dev`, then use it. Don't add free-form action strings; the enum is a forcing function for naming consistency.
 
 ## Workflows

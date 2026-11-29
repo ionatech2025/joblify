@@ -182,8 +182,20 @@ reporter per job, not your own job). Admins resolve the queue on `/admin`
 immediately, notifies the company, warns every applicant in-app, de-indexes it and closes every open
 report on it; _dismiss_ closes just that report. Both write only while the report is still open, so a
 second admin or a stale tab gets "resolved since you loaded the queue" instead of archiving, notifying
-and auditing twice. Company verification gates who can post; reports are the control for a verified
-account that goes bad.
+and auditing twice. Company verification gates who can post; reports and revocation are the control
+for a verified account that goes bad.
+
+An admin revokes a verified company from the list on `/admin` (`revokeCompanyVerification`) or while
+removing one of its reported jobs (`resolveJobReport` with `revokeCompany`). Both need a reason and
+run `revokeInTx` in `app/actions/admin.ts`, in one transaction: the profile becomes `REJECTED` with
+the reason (the console gate then sends the company to `/employer-setup`), its published jobs are
+archived and de-indexed, every applicant on them gets the safety warning, the company gets an
+`ACCOUNT_UPDATE` notification with the reason, and the step is audited as
+`COMPANY_VERIFICATION_REVOKED`. The list binds the decision to the profile `updatedAt` it loaded; the
+report path binds it to the open report and requires the company to still be `VERIFIED`. A stale
+decision is refused as a whole. Publishing (`postJob`, `updateJob`) re-reads the profile's status with
+`FOR SHARE` inside its write transaction, so a publish that races a revocation either waits and is
+refused, or commits first and is archived by it.
 
 Chat is the usual channel for a job scam, so its rules limit what a bad actor in a room can do
 (`app/actions/chat.ts`):
@@ -194,6 +206,8 @@ Chat is the usual channel for a job scam, so its rules limit what a bad actor in
   "Candidate" (`toChatMessages` applies one rule to the page and the poll).
 - Nobody can post in the chat of a job whose `deletedAt` is set. Removing a job through a report
   closes its chat at once, and the candidate's page warns them.
+- Nobody can post in any chat of a company that is not `VERIFIED`. A company reaches chat only once
+  verified, so this closes every room of a revoked company, and the candidate's page warns them.
 - A candidate can leave any chat (`leaveChat`, own seat only, audited as
   `CHAT_PARTICIPANT_REMOVED`). A company can seat a virtual intern only if the intern subscribes to
   it as one.
