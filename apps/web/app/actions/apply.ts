@@ -26,7 +26,13 @@ const ApplySchema = z.object({
   jobId: z.string().uuid(),
   jobSlug: z.string().min(1),
   resumeId: z.string().uuid(),
-  coverLetter: z.string().max(5000).optional(),
+  // Form submission sends each line break as CRLF; the textarea's counter
+  // counts one character, so the limit has to as well.
+  coverLetter: z
+    .string()
+    .transform((s) => s.replaceAll('\r\n', '\n'))
+    .pipe(z.string().max(5000))
+    .optional(),
   acknowledgedDataUse: z.literal('on'),
 });
 
