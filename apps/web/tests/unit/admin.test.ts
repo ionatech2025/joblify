@@ -351,6 +351,16 @@ describe('resolveJobReport', () => {
     expect(m.reindexJob).toHaveBeenCalledWith('job1');
   });
 
+  it('tells the company which job was removed and why', async () => {
+    await resolveJobReport('rep1', {
+      outcome: 'ACTIONED',
+      reason: 'Asks applicants for a registration fee',
+    });
+    const { payload } = m.notifCreate.mock.calls[0]![0].data;
+    expect(payload.message).toContain('Quick money job');
+    expect(payload.message).toContain('Reason: Asks applicants for a registration fee');
+  });
+
   it('DISMISSED closes only that report and leaves the job alone', async () => {
     m.reportUpdateMany.mockResolvedValue({ count: 1 });
     expect(await resolveJobReport('rep1', { outcome: 'DISMISSED' })).toEqual({
