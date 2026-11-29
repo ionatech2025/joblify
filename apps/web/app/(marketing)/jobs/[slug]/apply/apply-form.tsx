@@ -9,7 +9,6 @@ import { useOwnsDrafts } from '@/lib/use-form-draft';
 import { submitApplication } from '@/app/actions/apply';
 import { Field, Select, Textarea } from '@/app/components/ui/form';
 import { Button } from '@/app/components/ui/button';
-import { unwrap } from '@/lib/action-result';
 
 export function ApplyForm({
   jobId,
@@ -24,6 +23,7 @@ export function ApplyForm({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [received, setReceived] = useState(false);
   // Field-level problems, found before anything is sent. They live here rather
   // than in the browser's `required` bubble (see noValidate below): an inline,
   // persistent message that is announced and tied to its control.
@@ -67,13 +67,24 @@ export function ApplyForm({
     }
 
     startTransition(async () => {
+      let result: Awaited<ReturnType<typeof submitApplication>>;
       try {
-        unwrap(await submitApplication(formData));
-        clear(jobId);
-        router.push('/jobseeker/applications?just_applied=1');
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to submit. Try again.');
+        result = await submitApplication(formData);
+      } catch {
+        // Expected refusals are returned, so a throw is a dropped connection
+        // ("Failed to fetch") or a server fault whose text production redacts.
+        setError(
+          "We couldn't send your application. Check your connection and submit again. If it already went through, we'll tell you rather than send it twice.",
+        );
+        return;
       }
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      clear(jobId);
+      if (result.data === 'already-applied') setReceived(true);
+      else router.push('/jobseeker/applications?just_applied=1');
     });
   }
 
@@ -178,14 +189,23 @@ export function ApplyForm({
         </p>
       )}
 
-      <Button
-        type="submit"
-        loading={isPending}
-        disabled={resumes.length === 0 ? true : undefined}
-        className="self-start"
-      >
-        {isPending ? 'Submitting…' : 'Submit application'}
-      </Button>
+      {received ? (
+        <p role="status" className="m-0 text-fg">
+          Your application for this job was received.{' '}
+          <Link href="/jobseeker/applications" className="font-semibold text-brand underline">
+            See it in My applications
+          </Link>
+        </p>
+      ) : (
+        <Button
+          type="submit"
+          loading={isPending}
+          disabled={resumes.length === 0 ? true : undefined}
+          className="self-start"
+        >
+          {isPending ? 'Submitting…' : 'Submit application'}
+        </Button>
+      )}
     </form>
   );
 }

@@ -89,6 +89,21 @@ describe('ApplicationsList', () => {
     expect(m.withdrawApplication).not.toHaveBeenCalled();
   });
 
+  it('names the status on screen before withdrawing, and withdraws only from that status', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    m.withdrawApplication.mockImplementation(never);
+    const interview = {
+      ...application('a1', 'Backend Engineer'),
+      status: 'INTERVIEW_SCHEDULED' as const,
+    };
+    render(withQuery(<ApplicationsList userId="u1" initialData={[interview]} total={1} />));
+    await userEvent.click(screen.getByRole('button', { name: 'Withdraw' }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Interview scheduled'));
+    await waitFor(() =>
+      expect(m.withdrawApplication).toHaveBeenCalledWith('a1', 'INTERVIEW_SCHEDULED'),
+    );
+  });
+
   it('moves focus to the next Withdraw, which stays focusable while the first is pending', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     m.withdrawApplication.mockImplementation(never);

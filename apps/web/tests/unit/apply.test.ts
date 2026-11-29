@@ -217,7 +217,7 @@ describe('submitApplication', () => {
         clientVersion: 'test',
       }),
     );
-    expect(await submitApplication(fd())).toEqual({ ok: true, data: undefined });
+    expect(await submitApplication(fd())).toEqual({ ok: true, data: 'already-applied' });
   });
 
   it('rejects a job that is not live', async () => {
@@ -256,15 +256,30 @@ describe('submitApplication', () => {
         companyProfile: { companyName: 'Acme', verificationStatus: 'VERIFIED' },
       },
     });
-    await expect(submitApplication(fd())).resolves.toEqual({ ok: true, data: undefined });
+    await expect(submitApplication(fd())).resolves.toEqual({ ok: true, data: 'submitted' });
     expect(m.appCreate).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects a second application to the same job', async () => {
+  it('tells a retry that finds the application that it was received, and creates nothing', async () => {
     m.appFindUnique.mockResolvedValue({ id: 'existing-app' });
-    expect(await submitApplication(fd())).toMatchObject({
+    expect(await submitApplication(fd())).toEqual({ ok: true, data: 'already-applied' });
+    expect(m.appCreate).not.toHaveBeenCalled();
+    expect(m.applyLimit).not.toHaveBeenCalled();
+  });
+
+  it('accepts a letter that fits the 5,000-character counter though the browser sends CRLF', async () => {
+    // The textarea counts a line break as one character; form submission sends two.
+    const asTyped = `${'x'.repeat(99)}\n`.repeat(50);
+    expect(asTyped).toHaveLength(5000);
+    const sent = asTyped.replaceAll('\n', '\r\n');
+
+    expect(await submitApplication(fd({ coverLetter: sent }))).toMatchObject({ ok: true });
+    expect(m.appCreate.mock.calls[0]![0].data.coverLetter).toBe(asTyped);
+  });
+
+  it('still refuses a cover letter over 5,000 characters', async () => {
+    expect(await submitApplication(fd({ coverLetter: 'x'.repeat(5001) }))).toMatchObject({
       ok: false,
-      error: expect.stringMatching(/already applied/i),
     });
     expect(m.appCreate).not.toHaveBeenCalled();
   });
@@ -298,13 +313,13 @@ describe('withdrawApplication', () => {
 
   it('propagates the auth error for non-jobseekers', async () => {
     m.requireRole.mockRejectedValue(new m.AuthError('FORBIDDEN'));
-    await expect(withdrawApplication(APP_ID)).rejects.toThrow();
+    await expect(withdrawApplication(APP_ID, 'SUBMITTED')).rejects.toThrow();
     expect(m.appUpdateMany).not.toHaveBeenCalled();
   });
 
   it("rejects an application that isn't the caller's own", async () => {
     m.appFindFirst.mockResolvedValue(null);
-    await expect(withdrawApplication(APP_ID)).rejects.toThrow();
+    await expect(withdrawApplication(APP_ID, 'SUBMITTED')).rejects.toThrow();
     expect(m.appUpdateMany).not.toHaveBeenCalled();
   });
 
@@ -314,7 +329,7 @@ describe('withdrawApplication', () => {
       status: 'HIRED',
       jobPost: { id: JOB_ID, title: 'Engineer', companyId: 'company1' },
     });
-    expect(await withdrawApplication(APP_ID)).toMatchObject({
+    expect(await withdrawApplication(APP_ID, 'HIRED')).toMatchObject({
       ok: false,
       error: expect.stringMatching(/already closed/i),
     });
@@ -322,7 +337,7 @@ describe('withdrawApplication', () => {
   });
 
   it('sets WITHDRAWN and notifies the company on the happy path', async () => {
-    await withdrawApplication(APP_ID);
+    await withdrawApplication(APP_ID, 'SUBMITTED');
     expect(m.appUpdateMany).toHaveBeenCalledWith({
       where: { id: APP_ID, status: 'SUBMITTED' },
       data: { status: 'WITHDRAWN' },
@@ -332,14 +347,29 @@ describe('withdrawApplication', () => {
   });
 
   it("removes the candidate from the job's chat area", async () => {
-    await withdrawApplication(APP_ID);
+    await withdrawApplication(APP_ID, 'SUBMITTED');
     expect(m.chatPartDeleteMany).toHaveBeenCalledWith({
       where: { userId: 'user1', chatArea: { jobPostId: JOB_ID } },
     });
   });
+  it('keeps an offer the candidate never saw: a withdrawal sent from an older status changes nothing', async () => {
+    m.appFindFirst.mockResolvedValue({
+      id: APP_ID,
+      status: 'OFFER_EXTENDED',
+      jobPost: { id: JOB_ID, title: 'Engineer', companyId: 'company1' },
+    });
+    expect(await withdrawApplication(APP_ID, 'SUBMITTED')).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/changed before your withdrawal.*Refresh/),
+    });
+    expect(m.appUpdateMany).not.toHaveBeenCalled();
+    expect(m.notifCreate).not.toHaveBeenCalled();
+    expect(m.chatPartDeleteMany).not.toHaveBeenCalled();
+  });
+
   it('does not overwrite a recruiter decision that landed after the candidate loaded the page', async () => {
     m.appUpdateMany.mockResolvedValue({ count: 0 });
-    expect(await withdrawApplication(APP_ID)).toMatchObject({
+    expect(await withdrawApplication(APP_ID, 'SUBMITTED')).toMatchObject({
       ok: false,
       error: expect.stringMatching(/changed before your withdrawal/i),
     });

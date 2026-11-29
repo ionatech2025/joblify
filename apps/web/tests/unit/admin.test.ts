@@ -1,4 +1,5 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { fakeModel } from './helpers/fake-prisma';
 
 // Trust & safety: an ADMIN verifies or rejects a company's self-submitted
 // profile. First real capability behind the ADMIN role — see app/admin.
@@ -29,6 +30,7 @@ const m = vi.hoisted(() => {
     jobUpdate: vi.fn(),
     jobFindMany: vi.fn(),
     jobUpdateMany: vi.fn(),
+    appUpdateManyAndReturn: vi.fn(),
     reindexJob: vi.fn(),
     afterCallbacks: [] as Array<() => unknown>,
   };
@@ -40,6 +42,7 @@ const tx = () => ({
   notification: { create: m.notifCreate, createMany: m.notifCreateMany },
   jobReport: { updateMany: m.reportUpdateMany },
   jobPost: { update: m.jobUpdate, findMany: m.jobFindMany, updateMany: m.jobUpdateMany },
+  jobApplication: { updateManyAndReturn: m.appUpdateManyAndReturn },
 });
 vi.mock('@/lib/db', () => ({
   db: {
@@ -98,6 +101,7 @@ beforeEach(() => {
   m.notifCreateMany.mockResolvedValue({ count: 0 });
   m.jobFindMany.mockResolvedValue([]);
   m.jobUpdateMany.mockResolvedValue({ count: 0 });
+  m.appUpdateManyAndReturn.mockResolvedValue([]);
   m.isEmailSuppressed.mockResolvedValue(false);
   m.sendEmail.mockResolvedValue({});
 });
@@ -338,6 +342,27 @@ describe('resolveJobReport', () => {
     expect(data[0].payload.message).toMatch(/Quick money job.*safety review.*do not send money/i);
     expect(m.updateTag).toHaveBeenCalledWith('user:seeker1:notifications');
     expect(m.updateTag).toHaveBeenCalledWith('user:seeker2:notifications');
+  });
+
+  const pipeline = () => [
+    { id: 'a1', jobPostId: 'job1', jobSeekerId: 'seeker1', status: 'OFFER_EXTENDED' },
+    { id: 'a2', jobPostId: 'job1', jobSeekerId: 'seeker2', status: 'HIRED' },
+  ];
+
+  it("closes the removed job's open applications, so no candidate waits on it at Offer", async () => {
+    const applications = pipeline();
+    m.appUpdateManyAndReturn.mockImplementation(fakeModel(applications).updateManyAndReturn);
+    await resolveJobReport('rep1', { outcome: 'ACTIONED', reason: 'Scam' });
+    expect(applications.map((a) => a.status)).toEqual(['REJECTED', 'HIRED']);
+    expect(m.updateTag).toHaveBeenCalledWith('user:seeker1:applications');
+  });
+
+  it('closes nothing when the report is dismissed', async () => {
+    const applications = pipeline();
+    m.appUpdateManyAndReturn.mockImplementation(fakeModel(applications).updateManyAndReturn);
+    m.reportUpdateMany.mockResolvedValue({ count: 1 });
+    await resolveJobReport('rep1', { outcome: 'DISMISSED' });
+    expect(applications.map((a) => a.status)).toEqual(['OFFER_EXTENDED', 'HIRED']);
   });
 
   it('ACTIONED removes the job at once, resolves every open report on it, and tells the company', async () => {

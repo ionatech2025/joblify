@@ -14,6 +14,7 @@ import { after } from 'next/server';
 import { type ActionResult, fail, succeed } from '@/lib/action-result';
 import { resend, EMAIL_FROM, isEmailSuppressed } from '@/lib/email/resend';
 import { companyVerificationEmail, type CompanyDecision } from '@/lib/email/company-emails';
+import { closeOpenApplications } from '@/lib/applications/close-open';
 
 const REASON_MAX = 1000;
 
@@ -325,6 +326,7 @@ export async function resolveJobReport(
   const ctx = await auditCtx(admin.id);
   const now = new Date();
   let revocation: Revocation | null = null;
+  let closedSeekerIds: string[] = [];
   try {
     await withAudit(
       ctx,
@@ -372,6 +374,10 @@ export async function resolveJobReport(
               {},
             );
           }
+          // After the revocation: an applicant move locks the company profile
+          // before the application row, so taking the rows first could deadlock.
+          const closed = await closeOpenApplications(tx, report.jobPostId);
+          closedSeekerIds = closed.map((a) => a.jobSeekerId);
         } else {
           const { count } = await tx.jobReport.updateMany({
             where: { id: reportId, status: 'OPEN' },
@@ -392,6 +398,8 @@ export async function resolveJobReport(
     updateTag(tags.jobs());
     updateTag(tags.notifications(report.jobPost.companyId));
     for (const id of applicantIds) updateTag(tags.notifications(id));
+    for (const id of closedSeekerIds) updateTag(tags.userApplications(id));
+    updateTag(tags.jobApplicants(report.jobPostId));
     after(async () => {
       try {
         await reindexJob(report.jobPostId); // de-indexes: deletedAt is set

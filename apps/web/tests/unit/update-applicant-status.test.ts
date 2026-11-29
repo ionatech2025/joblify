@@ -19,6 +19,7 @@ const m = vi.hoisted(() => {
     appFindFirst: vi.fn(),
     appUpdate: vi.fn(),
     appUpdateMany: vi.fn(),
+    queryRaw: vi.fn(),
     notifCreate: vi.fn(),
     areaFindUnique: vi.fn(),
     partFindUnique: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock('@/lib/db', () => ({ db: { jobApplication: { findFirst: m.appFindFirst }
 vi.mock('@/lib/audit', () => ({
   withAudit: (_ctx: unknown, _meta: unknown, fn: (tx: unknown) => unknown) =>
     fn({
+      $queryRaw: m.queryRaw,
       jobApplication: { update: m.appUpdate, updateMany: m.appUpdateMany },
       notification: { create: m.notifCreate },
       chatArea: { findUnique: m.areaFindUnique },
@@ -99,6 +101,7 @@ beforeEach(() => {
   m.appFindFirst.mockResolvedValue({ ...APPLICATION });
   m.appUpdate.mockResolvedValue({});
   m.appUpdateMany.mockResolvedValue({ count: 1 });
+  m.queryRaw.mockResolvedValue([{ verificationStatus: 'VERIFIED' }]);
   m.partDeleteMany.mockResolvedValue({ count: 0 });
   m.notifCreate.mockResolvedValue({});
   m.areaFindUnique.mockResolvedValue(null);
@@ -110,13 +113,13 @@ beforeEach(() => {
 describe('updateApplicantStatus', () => {
   it('propagates the auth error for non-companies', async () => {
     m.requireRole.mockRejectedValue(new m.AuthError('FORBIDDEN'));
-    await expect(updateApplicantStatus(APP_ID, 'SHORTLISTED')).rejects.toThrow();
+    await expect(updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED')).rejects.toThrow();
     expect(m.appUpdateMany).not.toHaveBeenCalled();
   });
 
   it("rejects an application on another company's job (tenancy)", async () => {
     m.appFindFirst.mockResolvedValue(null);
-    await expect(updateApplicantStatus(APP_ID, 'SHORTLISTED')).rejects.toThrow();
+    await expect(updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED')).rejects.toThrow();
     expect(m.appUpdateMany).not.toHaveBeenCalled();
     expect(m.notifCreate).not.toHaveBeenCalled();
   });
@@ -127,7 +130,7 @@ describe('updateApplicantStatus', () => {
       ...APPLICATION,
       jobSeeker: { ...APPLICATION.jobSeeker, deletedAt: new Date('2026-11-28T00:00:00Z') },
     });
-    const res = await updateApplicantStatus(APP_ID, 'SHORTLISTED');
+    const res = await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
     await runAfter();
     expect(res).toEqual({ ok: false, error: expect.stringMatching(/deleted their account/) });
     expect(m.appUpdateMany).not.toHaveBeenCalled();
@@ -136,8 +139,33 @@ describe('updateApplicantStatus', () => {
     expect(m.send).not.toHaveBeenCalled();
   });
 
+  it('refuses to move an applicant on a deleted job, and sends the candidate nothing', async () => {
+    m.appFindFirst.mockResolvedValue({
+      ...APPLICATION,
+      status: 'REJECTED',
+      jobPost: { ...APPLICATION.jobPost, deletedAt: new Date('2026-11-28T00:00:00Z') },
+    });
+    const res = await updateApplicantStatus(APP_ID, 'INTERVIEW_SCHEDULED', 'REJECTED');
+    await runAfter();
+    expect(res).toEqual({ ok: false, error: expect.stringMatching(/deleted/i) });
+    expect(m.appUpdateMany).not.toHaveBeenCalled();
+    expect(m.notifCreate).not.toHaveBeenCalled();
+    expect(m.send).not.toHaveBeenCalled();
+  });
+
+  it('refuses a company whose verification was revoked, and sends the candidate nothing', async () => {
+    m.queryRaw.mockResolvedValue([{ verificationStatus: 'REJECTED' }]);
+    const res = await updateApplicantStatus(APP_ID, 'INTERVIEW_SCHEDULED', 'SUBMITTED');
+    await runAfter();
+    expect(res).toEqual({ ok: false, error: expect.stringMatching(/no longer verified/i) });
+    expect(m.appUpdateMany).not.toHaveBeenCalled();
+    expect(m.notifCreate).not.toHaveBeenCalled();
+    expect(m.partCreate).not.toHaveBeenCalled();
+    expect(m.send).not.toHaveBeenCalled();
+  });
+
   it('refuses to set WITHDRAWN on a candidate’s behalf', async () => {
-    const res = await updateApplicantStatus(APP_ID, 'WITHDRAWN');
+    const res = await updateApplicantStatus(APP_ID, 'WITHDRAWN', 'SUBMITTED');
     expect(res).toMatchObject({
       ok: false,
       error: expect.stringMatching(/candidate can withdraw/i),
@@ -148,14 +176,14 @@ describe('updateApplicantStatus', () => {
 
   it('refuses to reopen an application the candidate withdrew', async () => {
     m.appFindFirst.mockResolvedValue({ ...APPLICATION, status: 'WITHDRAWN' });
-    const res = await updateApplicantStatus(APP_ID, 'SHORTLISTED');
+    const res = await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'WITHDRAWN');
     expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/withdrew/i) });
     expect(m.appUpdateMany).not.toHaveBeenCalled();
     expect(m.notifCreate).not.toHaveBeenCalled(); // and no "you were shortlisted" email
   });
 
   it('is a no-op when the status is unchanged', async () => {
-    await updateApplicantStatus(APP_ID, 'SUBMITTED');
+    await updateApplicantStatus(APP_ID, 'SUBMITTED', 'SUBMITTED');
     expect(m.appUpdateMany).not.toHaveBeenCalled();
     expect(m.notifCreate).not.toHaveBeenCalled();
     expect(m.send).not.toHaveBeenCalled();
@@ -163,10 +191,15 @@ describe('updateApplicantStatus', () => {
   });
 
   it('writes the status and notifies the jobseeker on the happy path', async () => {
-    const res = await updateApplicantStatus(APP_ID, 'SHORTLISTED');
+    const res = await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
     expect(res).toEqual({ ok: true, data: undefined });
     expect(m.appUpdateMany).toHaveBeenCalledWith({
-      where: { id: APP_ID, status: 'SUBMITTED', jobSeeker: { deletedAt: null } },
+      where: {
+        id: APP_ID,
+        status: 'SUBMITTED',
+        jobSeeker: { deletedAt: null },
+        jobPost: { deletedAt: null },
+      },
       data: { status: 'SHORTLISTED' },
     });
     const notif = m.notifCreate.mock.calls[0]![0].data;
@@ -179,14 +212,14 @@ describe('updateApplicantStatus', () => {
   });
 
   it('invalidates the applicant, notification, and pipeline caches', async () => {
-    await updateApplicantStatus(APP_ID, 'INTERVIEW_SCHEDULED');
+    await updateApplicantStatus(APP_ID, 'INTERVIEW_SCHEDULED', 'SUBMITTED');
     expect(m.updateTag).toHaveBeenCalledWith('user:seeker1:applications');
     expect(m.updateTag).toHaveBeenCalledWith('user:seeker1:notifications');
     expect(m.updateTag).toHaveBeenCalledWith('job:job1:applicants');
   });
 
   it('emails the jobseeker (best-effort, post-write)', async () => {
-    await updateApplicantStatus(APP_ID, 'OFFER_EXTENDED');
+    await updateApplicantStatus(APP_ID, 'OFFER_EXTENDED', 'SUBMITTED');
     expect(m.afterCallbacks).toHaveLength(1); // registered via after(), not floated
     await runAfter();
     expect(m.send).toHaveBeenCalledTimes(1);
@@ -194,13 +227,13 @@ describe('updateApplicantStatus', () => {
   });
 
   it('emails the label a person reads ("Interview scheduled"), not the enum', async () => {
-    await updateApplicantStatus(APP_ID, 'INTERVIEW_SCHEDULED');
+    await updateApplicantStatus(APP_ID, 'INTERVIEW_SCHEDULED', 'SUBMITTED');
     await runAfter();
     expect(m.statusChangeTemplate.mock.calls[0]![0].status).toBe('Interview scheduled');
   });
 
   it('sends the dedicated not-selected email on rejection, not a bare status line', async () => {
-    await updateApplicantStatus(APP_ID, 'REJECTED');
+    await updateApplicantStatus(APP_ID, 'REJECTED', 'SUBMITTED');
     await runAfter();
     expect(m.statusChangeTemplate).not.toHaveBeenCalled();
     expect(m.notSelectedTemplate.mock.calls[0]![0]).toMatchObject({
@@ -212,14 +245,14 @@ describe('updateApplicantStatus', () => {
   });
 
   it('does not email for VIEWED, only the in-app notification', async () => {
-    await updateApplicantStatus(APP_ID, 'VIEWED');
+    await updateApplicantStatus(APP_ID, 'VIEWED', 'SUBMITTED');
     expect(m.notifCreate).toHaveBeenCalledTimes(1);
     expect(m.afterCallbacks).toHaveLength(0);
   });
 
   it('does not email for a backward correction', async () => {
     m.appFindFirst.mockResolvedValue({ ...APPLICATION, status: 'INTERVIEW_SCHEDULED' });
-    await updateApplicantStatus(APP_ID, 'SHORTLISTED');
+    await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'INTERVIEW_SCHEDULED');
     expect(m.appUpdateMany).toHaveBeenCalledTimes(1);
     expect(m.afterCallbacks).toHaveLength(0);
   });
@@ -232,7 +265,7 @@ describe('updateApplicantStatus', () => {
     'emails the new status when a move from %s to %s takes back the last email',
     async (from, to, label) => {
       m.appFindFirst.mockResolvedValue({ ...APPLICATION, status: from });
-      await updateApplicantStatus(APP_ID, to);
+      await updateApplicantStatus(APP_ID, to, from);
       await runAfter();
       expect(m.send).toHaveBeenCalledTimes(1);
       expect(m.statusChangeTemplate.mock.calls[0]![0].status).toBe(label);
@@ -241,14 +274,25 @@ describe('updateApplicantStatus', () => {
 
   it('emails a rejected candidate who is brought back into the pipeline', async () => {
     m.appFindFirst.mockResolvedValue({ ...APPLICATION, status: 'REJECTED' });
-    await updateApplicantStatus(APP_ID, 'SHORTLISTED');
+    await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'REJECTED');
     await runAfter();
     expect(m.send).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses a move from a status the recruiter no longer sees, and tells the candidate nothing', async () => {
+    m.appFindFirst.mockResolvedValue({ ...APPLICATION, status: 'REJECTED' });
+    const res = await updateApplicantStatus(APP_ID, 'INTERVIEW_SCHEDULED', 'SUBMITTED');
+    await runAfter();
+    expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/changed before/i) });
+    expect(m.appUpdateMany).not.toHaveBeenCalled();
+    expect(m.notifCreate).not.toHaveBeenCalled();
+    expect(m.send).not.toHaveBeenCalled();
+    expect(m.updateTag).toHaveBeenCalledWith('job:job1:applicants');
+  });
+
   it('refuses, without notifying anyone, when the status moved after it was read', async () => {
     m.appUpdateMany.mockResolvedValue({ count: 0 });
-    const res = await updateApplicantStatus(APP_ID, 'SHORTLISTED');
+    const res = await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
     expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/changed before/i) });
     expect(m.notifCreate).not.toHaveBeenCalled();
     expect(m.partCreate).not.toHaveBeenCalled();
@@ -258,14 +302,14 @@ describe('updateApplicantStatus', () => {
 
   it('does not email an address that bounced or complained (suppression applies here too)', async () => {
     m.isEmailSuppressed.mockResolvedValue(true);
-    await updateApplicantStatus(APP_ID, 'SHORTLISTED');
+    await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
     await runAfter();
     expect(m.send).not.toHaveBeenCalled();
   });
 
   it('does not fail the transition when the email send fails', async () => {
     m.send.mockRejectedValue(new Error('resend down'));
-    await expect(updateApplicantStatus(APP_ID, 'REJECTED')).resolves.toEqual({
+    await expect(updateApplicantStatus(APP_ID, 'REJECTED', 'SUBMITTED')).resolves.toEqual({
       ok: true,
       data: undefined,
     });
@@ -275,7 +319,7 @@ describe('updateApplicantStatus', () => {
 
   it("adds a shortlisted applicant to the job's chat area and tells them", async () => {
     m.areaFindUnique.mockResolvedValue({ id: 'area1', title: 'Engineer' });
-    await updateApplicantStatus(APP_ID, 'SHORTLISTED');
+    await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
     expect(m.partCreate).toHaveBeenCalledWith({ data: { chatAreaId: 'area1', userId: 'seeker1' } });
     const chatNotif = m.notifCreate.mock.calls
       .map((c) => c[0].data)
@@ -285,14 +329,14 @@ describe('updateApplicantStatus', () => {
   });
 
   it('skips the chat join when the job has no chat area', async () => {
-    await updateApplicantStatus(APP_ID, 'SHORTLISTED');
+    await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
     expect(m.partCreate).not.toHaveBeenCalled();
   });
 
   it('skips the chat auto-join for a FREE-plan company but still updates the status', async () => {
     m.requireRole.mockResolvedValue({ id: 'company1', plan: 'FREE' });
     m.areaFindUnique.mockResolvedValue({ id: 'area1', title: 'Engineer' });
-    await updateApplicantStatus(APP_ID, 'SHORTLISTED');
+    await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
     expect(m.appUpdateMany).toHaveBeenCalledTimes(1);
     expect(m.partCreate).not.toHaveBeenCalled();
   });
@@ -300,14 +344,14 @@ describe('updateApplicantStatus', () => {
   it('does not re-add an existing chat participant', async () => {
     m.areaFindUnique.mockResolvedValue({ id: 'area1', title: 'Engineer' });
     m.partFindUnique.mockResolvedValue({ chatAreaId: 'area1' });
-    await updateApplicantStatus(APP_ID, 'HIRED');
+    await updateApplicantStatus(APP_ID, 'HIRED', 'SUBMITTED');
     expect(m.partCreate).not.toHaveBeenCalled();
   });
 
   it("removes a rejected candidate from the job's chat area and never adds them", async () => {
     m.appFindFirst.mockResolvedValue({ ...APPLICATION, status: 'SHORTLISTED' });
     m.areaFindUnique.mockResolvedValue({ id: 'area1', title: 'Engineer' });
-    await updateApplicantStatus(APP_ID, 'REJECTED');
+    await updateApplicantStatus(APP_ID, 'REJECTED', 'SHORTLISTED');
     expect(m.partDeleteMany).toHaveBeenCalledWith({
       where: { userId: 'seeker1', chatArea: { jobPostId: 'job1' } },
     });
@@ -317,13 +361,13 @@ describe('updateApplicantStatus', () => {
   it('removes the chat seat even for a FREE-plan company', async () => {
     m.requireRole.mockResolvedValue({ id: 'company1', plan: 'FREE' });
     m.appFindFirst.mockResolvedValue({ ...APPLICATION, status: 'SHORTLISTED' });
-    await updateApplicantStatus(APP_ID, 'VIEWED');
+    await updateApplicantStatus(APP_ID, 'VIEWED', 'SHORTLISTED');
     expect(m.partDeleteMany).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the chat seat while the candidate moves within the chat-join stages', async () => {
     m.appFindFirst.mockResolvedValue({ ...APPLICATION, status: 'SHORTLISTED' });
-    await updateApplicantStatus(APP_ID, 'INTERVIEW_SCHEDULED');
+    await updateApplicantStatus(APP_ID, 'INTERVIEW_SCHEDULED', 'SHORTLISTED');
     expect(m.partDeleteMany).not.toHaveBeenCalled();
   });
 });

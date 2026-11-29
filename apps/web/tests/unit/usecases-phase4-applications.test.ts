@@ -56,12 +56,13 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
-const resumeStillLive = async () => [{}];
+// Every raw read in a write finds its row: the résumé still live, the company still verified.
+const rowStillThere = async () => [{ verificationStatus: 'VERIFIED' }];
 
 vi.mock('@/lib/audit', () => ({
   withAudit: (_ctx: unknown, _meta: unknown, fn: (tx: unknown) => unknown) =>
     fn({
-      $queryRaw: resumeStillLive,
+      $queryRaw: rowStillThere,
       jobApplication: { create: m.appCreate, update: m.appUpdate, updateMany: m.appUpdateMany },
       notification: { create: m.notifCreate },
       chatArea: { findUnique: m.chatAreaFindUnique },
@@ -141,7 +142,7 @@ describe('Phase 4: Application Flow (Tests 88–103)', () => {
   // 88 Phase 4: Application Flow JOB_UC_08.1 Apply to Job Post
   it('88. Apply to an active job post by uploading a supported resume file (PDF or DOCX under 5MB) submits the application successfully and shows a confirmation', async () => {
     const result = await submitApplication(formData());
-    expect(result).toEqual({ ok: true, data: undefined });
+    expect(result).toEqual({ ok: true, data: 'submitted' });
     expect(m.appCreate).toHaveBeenCalledTimes(1);
   });
 
@@ -155,10 +156,8 @@ describe('Phase 4: Application Flow (Tests 88–103)', () => {
   it('90. Attempt to apply to a job post the user has already applied to is blocked with a duplicate-application message', async () => {
     m.appFindUnique.mockResolvedValue({ id: 'existing-app' });
     const result = await submitApplication(formData());
-    expect(result).toMatchObject({
-      ok: false,
-      error: expect.stringMatching(/already applied/i),
-    });
+    // Nothing is created; the form tells the candidate the first one was received.
+    expect(result).toEqual({ ok: true, data: 'already-applied' });
     expect(m.appCreate).not.toHaveBeenCalled();
   });
 
@@ -257,9 +256,14 @@ describe('Phase 4: Application Flow (Tests 88–103)', () => {
   // 98 Phase 4: Application Flow JOB_UC_12.0 Manage Job Applicants
   it('98. Accepting an applicant updates their status to Accepted, notifies them, and adds them to the job-specific chat area if one exists (Premium)', async () => {
     m.requireRole.mockResolvedValue({ id: 'comp-user-1', userType: 'COMPANY', plan: 'PRO' });
-    await updateApplicantStatus(APP_ID, 'SHORTLISTED');
+    await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
     expect(m.appUpdateMany).toHaveBeenCalledWith({
-      where: { id: APP_ID, status: 'SUBMITTED', jobSeeker: { deletedAt: null } },
+      where: {
+        id: APP_ID,
+        status: 'SUBMITTED',
+        jobSeeker: { deletedAt: null },
+        jobPost: { deletedAt: null },
+      },
       data: { status: 'SHORTLISTED' },
     });
     expect(m.chatPartCreate).toHaveBeenCalledWith({
@@ -270,9 +274,14 @@ describe('Phase 4: Application Flow (Tests 88–103)', () => {
   // 99 Phase 4: Application Flow JOB_UC_12.0 Manage Job Applicants
   it('99. Rejecting an applicant updates their status to Rejected and sends a rejection notification; they are not added to the chat area', async () => {
     m.requireRole.mockResolvedValue({ id: 'comp-user-1', userType: 'COMPANY', plan: 'PRO' });
-    await updateApplicantStatus(APP_ID, 'REJECTED');
+    await updateApplicantStatus(APP_ID, 'REJECTED', 'SUBMITTED');
     expect(m.appUpdateMany).toHaveBeenCalledWith({
-      where: { id: APP_ID, status: 'SUBMITTED', jobSeeker: { deletedAt: null } },
+      where: {
+        id: APP_ID,
+        status: 'SUBMITTED',
+        jobSeeker: { deletedAt: null },
+        jobPost: { deletedAt: null },
+      },
       data: { status: 'REJECTED' },
     });
     expect(m.chatPartCreate).not.toHaveBeenCalled();
@@ -306,14 +315,14 @@ describe('Phase 4: Application Flow (Tests 88–103)', () => {
       jobSeeker: { email: 'a@x.com', firstName: 'A' },
     });
     // Updating to REJECTED again is an idempotent no-op
-    await updateApplicantStatus(APP_ID, 'REJECTED');
+    await updateApplicantStatus(APP_ID, 'REJECTED', 'REJECTED');
     expect(m.appUpdate).not.toHaveBeenCalled();
   });
 
   // 102 Phase 4: Application Flow JOB_UC_12.0 Manage Job Applicants
   it('102. A company attempting to manage applicants for a job post it does not own is denied access', async () => {
     m.appFindFirst.mockResolvedValue(null); // not owned by this company
-    await expect(updateApplicantStatus(APP_ID, 'SHORTLISTED')).rejects.toThrow();
+    await expect(updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED')).rejects.toThrow();
   });
 
   // 103 Phase 4: Application Flow JOB_UC_12.0 Manage Job Applicants

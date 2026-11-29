@@ -1,30 +1,32 @@
 # Changelog
 
-## 2026-11-29 — Sign-in, session expiry and offline resilience
+## 2026-11-29 — Application lifecycle
 
-- **Sign-in and sign-up never go blank:** while Clerk's card loads, the page shows its heading
-  ("Sign in to Joblify", "Create your Joblify account"). If Clerk's script fails to load, or has
-  not loaded after 20 seconds, the page says sign-in (or sign-up) could not load and offers
-  Retry. Before, a blocked or unreachable script left a hidden skeleton on screen forever.
-- **A lapsed session no longer downloads the sign-in page:** the data export and the bio coach
-  answer a signed-out request with 401 instead of a redirect to `/sign-in`. The export button
-  says the session has ended, links to sign in again and come back, and downloads nothing.
-  Before, it reported success and saved the sign-in page as the person's data export.
-- **Work history and job edits are kept as drafts:** the résumé builder's work history and the
-  job edit form keep what was typed through leaving the page or a save that a lapsed session
-  sent to sign-in, like the profile and post-a-job forms. A draft goes back only to the person
-  who typed it, is dropped once newer changes have been saved, and is removed once saved. Job
-  drafts are kept per job.
-- **Offline page reachable:** the service worker now registers in production (it waited for a
-  load event that had already fired). Each deploy installs a new worker that drops the previous
-  deploy's cached files, so the cache no longer grows with every release. The offline page no
-  longer says visited pages may still be available, since pages are never cached.
-- **Command palette:** its results pass axe (they were list items inside a listbox: four rules,
-  54 nodes in Chromium). A jobseeker sees only the jobseeker pages and a company only the company pages,
-  so "Post a job" no longer sends a jobseeker into employer setup. A signed-out visitor sees
-  neither.
-- **404 title:** the not-found page is titled "Page not found · Joblify", not the home page's
-  title.
+- **No lost offers:** withdrawing sends the status on the candidate's screen and is refused with
+  "changed, refresh" when the company has moved the application since. The confirm names the
+  current status. A recruiter's stage move likewise sends the stage on the board, so a stale board
+  cannot pull a rejected candidate back to Interview.
+- **A revoked company cannot reach its candidates:** moving an applicant needs a verified company,
+  checked under a lock inside the write as publishing is, and a refused move sends no notice or
+  email (#130).
+- **Offer and Hired ask first:** both email the candidate, so the board confirms them the way it
+  already confirmed Reject.
+- **Deleted and removed jobs close their applications:** a company deleting a job, or an admin
+  removing one after a report, closes its open applications as Not selected. Candidates of a
+  deleted job are told their application was closed; a removed job's applicants already get the
+  safety warning. Revoking a company still only archives its jobs. The applicants board stays open
+  read-only for deleted and archived jobs, the jobs list shows deleted posts under Archived, and the
+  delete confirm says what happens to the applications.
+- **The board's cap counts open applications:** with closed stages hidden, the 200-row cap no
+  longer fills with hidden Hired, Rejected and Withdrawn rows, so the oldest open applicants stay
+  reachable.
+- **Cover letters:** the server counts a line break as one character, as the form's counter does,
+  so a letter that fits the counter is no longer refused as "Invalid application data.".
+- **Matches** leaves out jobs past their deadline, jobs already applied to, and jobs whose company
+  deleted its account.
+- **Apply errors:** a dropped connection or a server fault shows a plain message asking to submit
+  again, not "Failed to fetch" or React's production paragraph. A retry that finds the application
+  says it was received and links to it.
 
 ## 2026-11-29 — Admins can revoke a verified company
 

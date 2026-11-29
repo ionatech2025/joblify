@@ -73,6 +73,28 @@ describe('ApplicantsBoard', () => {
   const notesFor = (name: string) =>
     screen.getByRole('textbox', { name: `Notes for ${name}` }) as HTMLTextAreaElement;
 
+  it('shows a read-only board with no stage controls and notes nobody can edit', () => {
+    render(
+      <ApplicantsBoard
+        applications={[withNote('Call back'), row('b', 'Bo', 'SHORTLISTED')]}
+        showClosed={false}
+        readOnly
+      />,
+    );
+    expect(within(column('Shortlisted')).getByText('Bo')).toBeTruthy();
+    expect(stageControl('a')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Advance|Move) / })).toBeNull();
+    expect(notesFor('Ada').readOnly).toBe(true);
+    expect(notesFor('Ada').value).toBe('Call back');
+  });
+
+  it('says closed applicants are hidden, rather than "no applicants yet", when only they exist', () => {
+    render(<ApplicantsBoard applications={[]} showClosed={false} hiddenClosed={3} />);
+    expect(screen.getByText('No open applicants')).toBeTruthy();
+    expect(screen.getByText(/3 closed applicants are hidden/)).toBeTruthy();
+    expect(screen.queryByText('No applicants yet')).toBeNull();
+  });
+
   it('shows a note saved elsewhere and never saves the stale one over it', async () => {
     const user = userEvent.setup();
     const { rerender } = render(
@@ -157,6 +179,8 @@ describe('ApplicantsBoard', () => {
     const respond = serverAction(rerender);
 
     await user.click(screen.getByRole('button', { name: 'Advance Ada to Viewed' }));
+    // The stage on screen goes with the move, so a stale board is refused.
+    expect(m.updateStatus).toHaveBeenCalledWith('a', 'VIEWED', 'SUBMITTED');
     expect(within(column('Viewed')).getByText('Ada')).toBeTruthy();
     expect(document.activeElement).toBe(stageControl('a'));
 
@@ -178,13 +202,45 @@ describe('ApplicantsBoard', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Rejected' }));
 
     expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/move them back later/));
-    expect(m.updateStatus).toHaveBeenCalledWith('a', 'REJECTED');
+    expect(m.updateStatus).toHaveBeenCalledWith('a', 'REJECTED', 'SUBMITTED');
     expect(screen.queryByText('Ada')).toBeNull();
     expect(document.activeElement).toBe(stageControl('b'));
 
     await respond([row('a', 'Ada', 'REJECTED'), row('b', 'Bo')]);
     expect(screen.queryByText('Ada')).toBeNull();
     expect(document.activeElement).toBe(stageControl('b'));
+  });
+
+  it('asks before an offer, says the candidate will be emailed, and moves nothing on cancel', async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(
+      <ApplicantsBoard
+        applications={[row('a', 'Ada', 'INTERVIEW_SCHEDULED')]}
+        showClosed={false}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Advance Ada to Offer extended' }));
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Ada.*emailed/));
+    expect(m.updateStatus).not.toHaveBeenCalled();
+    expect(within(column('Interview')).getByText('Ada')).toBeTruthy();
+  });
+
+  it('asks before marking a candidate hired, and moves them once confirmed', async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(
+      <ApplicantsBoard applications={[row('a', 'Ada', 'OFFER_EXTENDED')]} showClosed={false} />,
+    );
+
+    (stageControl('a') as HTMLElement).focus();
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('menuitem', { name: 'Hired' }));
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Ada.*emailed/));
+    expect(m.updateStatus).toHaveBeenCalledWith('a', 'HIRED', 'OFFER_EXTENDED');
   });
 
   it('returns a refused move, and focus, to the original column', async () => {
