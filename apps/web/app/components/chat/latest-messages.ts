@@ -29,6 +29,8 @@ export type ChatMessageDTO = {
   id: string;
   senderId: string;
   senderName: string;
+  /** The company's name on messages the area's company sent, otherwise null. */
+  employerName: string | null;
   kind: ChatMessageKind;
   body: string;
   attachmentUrl: string | null;
@@ -47,29 +49,43 @@ type RawMessage = {
 };
 
 /**
- * Newest-first rows in, chronological DTOs out.
+ * Newest-first rows in, chronological DTOs out, named for the viewer.
  *
- * `fallbackSenderName` is what an account with no first/last name is shown as,
- * and it differs by surface: a jobseeker reading a company's message wants the
- * company's name, a recruiter reading a candidate's wants something that
- * identifies the person. The caller decides; the mapping does not.
+ * A job chat is one room shared by the company and every shortlisted
+ * candidate, so who is reading decides what a sender is called, and the server
+ * page and the poll must agree:
+ * - The area's company: its sender's name (or the company name) and the
+ *   employer marker, so no candidate can pass as the employer.
+ * - Read by the company: a candidate's name, or their e-mail, which the
+ *   company already holds from the application.
+ * - Read by a candidate: every other candidate is "Candidate". Their job hunt
+ *   is not the other applicants' business. Own messages render as "You".
  */
 export function toChatMessages(
   newestFirst: RawMessage[],
-  fallbackSenderName: (m: RawMessage) => string,
+  viewer: { userId: string; companyId: string; companyName: string },
 ): { messages: ChatMessageDTO[]; truncated: boolean } {
   const { messages, truncated } = toThreadDisplay(newestFirst);
+  const viewerIsCompany = viewer.userId === viewer.companyId;
   return {
     truncated,
-    messages: messages.map((m) => ({
-      id: m.id,
-      senderId: m.senderId,
-      senderName:
-        [m.sender.firstName, m.sender.lastName].filter(Boolean).join(' ') || fallbackSenderName(m),
-      kind: m.kind,
-      body: m.body,
-      attachmentUrl: m.attachmentUrl,
-      createdAt: m.createdAt.toISOString(),
-    })),
+    messages: messages.map((m) => {
+      const name = [m.sender.firstName, m.sender.lastName].filter(Boolean).join(' ');
+      const fromCompany = m.senderId === viewer.companyId;
+      return {
+        id: m.id,
+        senderId: m.senderId,
+        senderName: fromCompany
+          ? name || viewer.companyName
+          : viewerIsCompany
+            ? name || m.sender.email
+            : 'Candidate',
+        employerName: fromCompany ? viewer.companyName : null,
+        kind: m.kind,
+        body: m.body,
+        attachmentUrl: m.attachmentUrl,
+        createdAt: m.createdAt.toISOString(),
+      };
+    }),
   };
 }

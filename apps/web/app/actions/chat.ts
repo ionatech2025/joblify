@@ -268,7 +268,10 @@ export type SendMessageResult = { ok: true } | { ok: false; error: string };
 
 // Post a message into a chat area the caller belongs to. MATERIAL carries an
 // attachment link; INTERVIEW_DETAILS flags interview logistics (flowchart:
-// "share material, orient & communicate interview details"). Individual
+// "share material, orient & communicate interview details"). Only the area's
+// company may send those two: a job chat holds every shortlisted candidate, and
+// a candidate who could send them could pose as the employer to the rest.
+// Individual
 // messages are not audited — like recruiter notes, the content is sensitive
 // and the volume is high.
 //
@@ -290,7 +293,7 @@ export async function sendChatMessage(
 
   const membership = await db.chatParticipant.findUnique({
     where: { chatAreaId_userId: { chatAreaId, userId: user.id } },
-    select: { chatAreaId: true },
+    select: { chatArea: { select: { companyId: true } } },
   });
   if (!membership) throw new AuthError('FORBIDDEN');
 
@@ -301,6 +304,9 @@ export async function sendChatMessage(
   });
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? 'That message cannot be sent.' };
+  }
+  if (parsed.data.kind !== 'TEXT' && user.id !== membership.chatArea.companyId) {
+    return { ok: false, error: 'Only the employer can send interview details or materials.' };
   }
 
   await db.$transaction([

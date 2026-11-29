@@ -170,11 +170,16 @@ describe('GET /api/v1/chats/[id]/messages', () => {
   it("marks the company's messages with the employer's name, even under a recruiter's name", async () => {
     m.areaFindFirst.mockResolvedValue({
       ...AREA,
-      messages: [row({ sender: { firstName: 'Jane', lastName: 'Okello', email: 'jane@acme.test' } })],
+      messages: [
+        row({ sender: { firstName: 'Jane', lastName: 'Okello', email: 'jane@acme.test' } }),
+      ],
     });
     const res = await GET(new Request('http://t/'), { params });
     const body = await res.json();
-    expect(body.messages[0]).toMatchObject({ senderName: 'Jane Okello', employerName: 'Acme Inc.' });
+    expect(body.messages[0]).toMatchObject({
+      senderName: 'Jane Okello',
+      employerName: 'Acme Inc.',
+    });
   });
 
   it('prefers a real name over either fallback', async () => {
@@ -189,6 +194,7 @@ describe('GET /api/v1/chats/[id]/messages', () => {
 });
 
 describe('toChatMessages', () => {
+  const viewer = { userId: 'seeker1', companyId: 'company1', companyName: 'Acme Inc.' };
   const newestFirst = [
     row({ id: 'c', createdAt: new Date('2026-03-09T12:00:00.000Z') }),
     row({ id: 'b', createdAt: new Date('2026-03-09T11:00:00.000Z') }),
@@ -196,27 +202,20 @@ describe('toChatMessages', () => {
   ];
 
   it('flips a newest-first window back into reading order', () => {
-    const { messages } = toChatMessages(newestFirst, () => 'x');
+    const { messages } = toChatMessages(newestFirst, viewer);
     expect(messages.map((x) => x.id)).toEqual(['a', 'b', 'c']);
   });
 
   // The page render and the poll must produce byte-identical objects, and a
   // Date does not survive JSON.
   it('serialises createdAt as an ISO string', () => {
-    const { messages } = toChatMessages(newestFirst, () => 'x');
+    const { messages } = toChatMessages(newestFirst, viewer);
     expect(messages[0]!.createdAt).toBe('2026-03-09T10:00:00.000Z');
   });
 
   it('flags truncation only on an exactly-full window', () => {
-    expect(toChatMessages(newestFirst, () => 'x').truncated).toBe(false);
+    expect(toChatMessages(newestFirst, viewer).truncated).toBe(false);
     const full = Array.from({ length: LATEST_MESSAGES_TAKE }, (_, i) => row({ id: String(i) }));
-    expect(toChatMessages(full, () => 'x').truncated).toBe(true);
-  });
-
-  it('lets the caller decide the fallback name per surface', () => {
-    const asCompany = toChatMessages([row()], () => 'Acme Inc.').messages[0]!.senderName;
-    const asRecruiter = toChatMessages([row()], (x) => x.sender.email).messages[0]!.senderName;
-    expect(asCompany).toBe('Acme Inc.');
-    expect(asRecruiter).toBe('recruiter@acme.test');
+    expect(toChatMessages(full, viewer).truncated).toBe(true);
   });
 });
