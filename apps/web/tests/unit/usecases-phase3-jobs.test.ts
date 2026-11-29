@@ -32,6 +32,7 @@ const m = vi.hoisted(() => {
     seekerProfileFindMany: vi.fn(),
     notifCreate: vi.fn(),
     notifCreateMany: vi.fn(),
+    appUpdateManyAndReturn: vi.fn(),
     updateTag: vi.fn(),
   };
 });
@@ -69,7 +70,8 @@ vi.mock('@/lib/audit', () => ({
   withAudit: (_ctx: unknown, _meta: unknown, fn: (tx: unknown) => unknown) =>
     fn({
       jobPost: { create: m.jobCreate, update: m.jobUpdate },
-      notification: { create: m.notifCreate },
+      jobApplication: { updateManyAndReturn: m.appUpdateManyAndReturn },
+      notification: { create: m.notifCreate, createMany: m.notifCreateMany },
       // The publish paths re-read the company's verification under a lock.
       $queryRaw: async () => [{ verificationStatus: 'VERIFIED' }],
     }),
@@ -131,6 +133,7 @@ describe('Phase 3: Job Exploration and Posting (Tests 57–87)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     m.afterCallbacks.length = 0;
+    m.appUpdateManyAndReturn.mockResolvedValue([]);
     m.requireRole.mockResolvedValue({ id: 'company1', plan: 'PRO' });
     m.postJobLimit.mockResolvedValue({ success: true });
     m.companyFindUnique.mockResolvedValue({
@@ -531,14 +534,15 @@ describe('Phase 3: Job Exploration and Posting (Tests 57–87)', () => {
       applications: [{ id: 'app-1', jobSeekerId: 'seeker-1' }],
       chatArea: { id: 'chat-1' },
     });
+    m.appUpdateManyAndReturn.mockResolvedValue([{ id: 'app-1', jobSeekerId: 'seeker-1' }]);
     await archiveJob(JOB_ID, { force: true });
-    expect(m.notifCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
+    expect(m.notifCreateMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
           userId: 'seeker-1',
-          kind: 'SYSTEM',
+          kind: 'APPLICATION_STATUS_CHANGED',
         }),
-      }),
-    );
+      ],
+    });
   });
 });

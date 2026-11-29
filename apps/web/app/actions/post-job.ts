@@ -22,6 +22,7 @@ import { PostJobFormSchema } from '../company/jobs/job-form-schema';
 import { type ActionResult, fail, succeed } from '@/lib/action-result';
 import { applicationsClosed } from '@/lib/jobs/deadline';
 import { lockVerified, NotVerified } from '@/lib/companies/verified';
+import { closeOpenApplications } from '@/lib/applications/close-open';
 
 function slugify(title: string): string {
   return title
@@ -439,13 +440,16 @@ export async function archiveJob(
   const ip = clientIp(h);
   const ua = h.get('user-agent') ?? null;
 
-  await withAudit(
+  const closed = await withAudit(
     { actorId: user.id, ip, ua },
     {
       action: 'JOB_DELETED',
       entity: 'job_post',
       entityId: jobId,
-      after: () => ({ status: 'ARCHIVED' }),
+      after: (rows: { id: string }[]) => ({
+        status: 'ARCHIVED',
+        closedApplicationIds: rows.map((r) => r.id),
+      }),
     },
     async (tx) => {
       await tx.jobPost.update({
@@ -454,18 +458,20 @@ export async function archiveJob(
       });
 
       // JOB_UC_11.1: Deleting a job post notifies applicants of the closure (Test 87)
-      for (const app of apps) {
-        await tx.notification.create({
-          data: {
-            userId: app.jobSeekerId,
-            kind: 'SYSTEM',
-            payload: {
-              jobId: existing.id,
-              message: `The job post "${existing.title}" has been closed and archived.`,
-            },
+      const rows = await closeOpenApplications(tx, jobId);
+      await tx.notification.createMany({
+        data: rows.map((app) => ({
+          userId: app.jobSeekerId,
+          kind: 'APPLICATION_STATUS_CHANGED' as const,
+          payload: {
+            applicationId: app.id,
+            jobTitle: existing.title,
+            status: 'REJECTED',
+            message: `The company deleted the job post "${existing.title}", so your application was closed.`,
           },
-        });
-      }
+        })),
+      });
+      return rows;
     },
   );
 
@@ -481,8 +487,10 @@ export async function archiveJob(
   updateTag(tags.job(jobId));
   updateTag(tags.jobs());
   updateTag(tags.company(user.id));
-  for (const app of apps) {
+  updateTag(tags.jobApplicants(jobId));
+  for (const app of closed) {
     updateTag(tags.notifications(app.jobSeekerId));
+    updateTag(tags.userApplications(app.jobSeekerId));
   }
 
   logger.info({ jobId, companyId: user.id }, 'job archived');
