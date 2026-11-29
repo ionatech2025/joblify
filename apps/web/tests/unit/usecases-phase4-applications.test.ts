@@ -257,7 +257,7 @@ describe('Phase 4: Application Flow (Tests 88–103)', () => {
   // 98 Phase 4: Application Flow JOB_UC_12.0 Manage Job Applicants
   it('98. Accepting an applicant updates their status to Accepted, notifies them, and adds them to the job-specific chat area if one exists (Premium)', async () => {
     m.requireRole.mockResolvedValue({ id: 'comp-user-1', userType: 'COMPANY', plan: 'PRO' });
-    await updateApplicantStatus(APP_ID, 'SHORTLISTED');
+    await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
     expect(m.appUpdateMany).toHaveBeenCalledWith({
       where: { id: APP_ID, status: 'SUBMITTED', jobSeeker: { deletedAt: null } },
       data: { status: 'SHORTLISTED' },
@@ -270,7 +270,7 @@ describe('Phase 4: Application Flow (Tests 88–103)', () => {
   // 99 Phase 4: Application Flow JOB_UC_12.0 Manage Job Applicants
   it('99. Rejecting an applicant updates their status to Rejected and sends a rejection notification; they are not added to the chat area', async () => {
     m.requireRole.mockResolvedValue({ id: 'comp-user-1', userType: 'COMPANY', plan: 'PRO' });
-    await updateApplicantStatus(APP_ID, 'REJECTED');
+    await updateApplicantStatus(APP_ID, 'REJECTED', 'SUBMITTED');
     expect(m.appUpdateMany).toHaveBeenCalledWith({
       where: { id: APP_ID, status: 'SUBMITTED', jobSeeker: { deletedAt: null } },
       data: { status: 'REJECTED' },
@@ -306,14 +306,14 @@ describe('Phase 4: Application Flow (Tests 88–103)', () => {
       jobSeeker: { email: 'a@x.com', firstName: 'A' },
     });
     // Updating to REJECTED again is an idempotent no-op
-    await updateApplicantStatus(APP_ID, 'REJECTED');
+    await updateApplicantStatus(APP_ID, 'REJECTED', 'REJECTED');
     expect(m.appUpdate).not.toHaveBeenCalled();
   });
 
   // 102 Phase 4: Application Flow JOB_UC_12.0 Manage Job Applicants
   it('102. A company attempting to manage applicants for a job post it does not own is denied access', async () => {
     m.appFindFirst.mockResolvedValue(null); // not owned by this company
-    await expect(updateApplicantStatus(APP_ID, 'SHORTLISTED')).rejects.toThrow();
+    await expect(updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED')).rejects.toThrow();
   });
 
   // 103 Phase 4: Application Flow JOB_UC_12.0 Manage Job Applicants

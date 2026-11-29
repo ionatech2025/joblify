@@ -157,6 +157,8 @@ describe('ApplicantsBoard', () => {
     const respond = serverAction(rerender);
 
     await user.click(screen.getByRole('button', { name: 'Advance Ada to Viewed' }));
+    // The stage on screen goes with the move, so a stale board is refused.
+    expect(m.updateStatus).toHaveBeenCalledWith('a', 'VIEWED', 'SUBMITTED');
     expect(within(column('Viewed')).getByText('Ada')).toBeTruthy();
     expect(document.activeElement).toBe(stageControl('a'));
 
@@ -178,7 +180,7 @@ describe('ApplicantsBoard', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Rejected' }));
 
     expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/move them back later/));
-    expect(m.updateStatus).toHaveBeenCalledWith('a', 'REJECTED');
+    expect(m.updateStatus).toHaveBeenCalledWith('a', 'REJECTED', 'SUBMITTED');
     expect(screen.queryByText('Ada')).toBeNull();
     expect(document.activeElement).toBe(stageControl('b'));
 
