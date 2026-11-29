@@ -40,6 +40,7 @@ const m = vi.hoisted(() => {
     transaction: vi.fn(),
     areaCreate: vi.fn(),
     partCreate: vi.fn(),
+    partDeleteMany: vi.fn(),
     notifCreate: vi.fn(),
     updateTag: vi.fn(),
     redirect: vi.fn((url: string) => {
@@ -76,7 +77,7 @@ vi.mock('@/lib/audit', () => ({
     fn({
       $queryRaw: m.queryRaw,
       chatArea: { create: m.areaCreate },
-      chatParticipant: { create: m.partCreate },
+      chatParticipant: { create: m.partCreate, deleteMany: m.partDeleteMany },
       notification: { create: m.notifCreate },
     }),
 }));
@@ -90,6 +91,7 @@ import {
   addChatParticipant,
   addVirtualInternToChat,
   sendChatMessage,
+  leaveChat,
 } from '@/app/actions/chat';
 
 beforeEach(() => {
@@ -277,12 +279,35 @@ function seat(jobDeletedAt: Date | null = null) {
 }
 
 describe('sendChatMessage', () => {
-  it('rejects a caller who is not a member of the area', async () => {
+  // A seat goes away routinely (rejection, withdrawal, leaving). A thrown error
+  // reaches the composer redacted, where it read as "check your connection".
+  it('tells a caller whose seat is gone that they lost access, without sending', async () => {
     m.partFindUnique.mockResolvedValue(null);
     const fd = new FormData();
     fd.set('body', 'hello');
-    await expect(sendChatMessage('area1', null, fd)).rejects.toThrow();
+    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({
+      ok: false,
+      error: 'You no longer have access to this chat.',
+    });
     expect(m.msgCreate).not.toHaveBeenCalled();
+  });
+
+  // An admin removes a fraudulent job; its company must not keep messaging the
+  // shortlist in the same room.
+  it.each([
+    ['the company', 'company1'],
+    ['a candidate', 'seeker1'],
+  ])('refuses %s a send into the chat of a removed job', async (_who, id) => {
+    m.requireUser.mockResolvedValue({ id });
+    m.partFindUnique.mockResolvedValue(seat(new Date('2026-11-20T00:00:00Z')));
+    const fd = new FormData();
+    fd.set('body', 'Still hiring, send the fee to this number.');
+    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({
+      ok: false,
+      error: expect.stringMatching(/job was removed/i),
+    });
+    expect(m.msgCreate).not.toHaveBeenCalled();
+    expect(m.transaction).not.toHaveBeenCalled();
   });
 
   it('returns { ok: false } instead of throwing when the send-rate limit trips', async () => {
@@ -371,5 +396,33 @@ describe('sendChatMessage', () => {
       senderId: 'company1',
       kind: 'INTERVIEW_DETAILS',
     });
+  });
+});
+
+describe('leaveChat', () => {
+  const AREA_ID = '6f1c1a52-2b9e-4d53-9a7e-3c1f0e8b2d11';
+
+  beforeEach(() => {
+    m.requireRole.mockResolvedValue({ id: 'seeker1' });
+    m.partDeleteMany.mockResolvedValue({ count: 1 });
+  });
+
+  it("removes only the caller's own seat and returns them to their chats list", async () => {
+    await expect(leaveChat(AREA_ID)).rejects.toThrow('/jobseeker/chats');
+    expect(m.requireRole).toHaveBeenCalledWith('JOB_SEEKER');
+    expect(m.partDeleteMany).toHaveBeenCalledWith({
+      where: { chatAreaId: AREA_ID, userId: 'seeker1' },
+    });
+  });
+
+  it('still returns to the chats list when the seat is already gone', async () => {
+    m.partDeleteMany.mockResolvedValue({ count: 0 });
+    await expect(leaveChat(AREA_ID)).rejects.toThrow('/jobseeker/chats');
+  });
+
+  it('is not available to a company', async () => {
+    m.requireRole.mockRejectedValue(new m.AuthError('FORBIDDEN'));
+    await expect(leaveChat(AREA_ID)).rejects.toThrow('FORBIDDEN');
+    expect(m.partDeleteMany).not.toHaveBeenCalled();
   });
 });

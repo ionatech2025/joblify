@@ -115,4 +115,28 @@ describe('jobseeker chat page', () => {
     expect(out).toContain('name="body"');
     expect(out).not.toContain('name="kind"');
   });
+
+  it('warns that a job removed after a safety review closed the chat, and hides the composer', async () => {
+    m.partFindUnique.mockResolvedValue(
+      membership({ deletedAt: new Date('2026-11-21T00:00:00Z'), reports: [{ id: 'r1' }] }),
+    );
+    const out = await page();
+    expect(out).toContain('This job was removed after a safety review.');
+    expect(out).toContain('The employer can no longer message you here.');
+    expect(out).not.toContain('name="body"');
+  });
+
+  it('does not claim a safety review when the employer removed the job itself', async () => {
+    m.partFindUnique.mockResolvedValue(
+      membership({ deletedAt: new Date('2026-11-21T00:00:00Z'), reports: [] }),
+    );
+    const out = await page();
+    expect(out).toContain('This job was removed, so this chat is closed to new messages.');
+    expect(out).not.toContain('safety review');
+    expect(out).not.toContain('name="body"');
+  });
+
+  it('offers a way to leave the chat', async () => {
+    expect(await page()).toMatch(/<button[^>]*>Leave chat<\/button>/);
+  });
 });
