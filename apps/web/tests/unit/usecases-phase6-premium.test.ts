@@ -184,7 +184,9 @@ describe('Phase 6: Premium & Future Features (Tests 121–133)', () => {
 
   // 126 Phase 6: Premium & Future Features JOB_UC_13.0 Participate in Job-Specific Chat Area (Premium)
   it('126. A message sent by an accepted applicant appears in the conversation thread and is visible to the company', async () => {
-    m.chatPartFindUnique.mockResolvedValue({ chatAreaId: CHAT_AREA_ID, userId: USER_ID });
+    m.chatPartFindUnique.mockResolvedValue({
+      chatArea: { companyId: 'comp-1', jobPost: { deletedAt: null } },
+    });
     const fd = new FormData();
     fd.set('body', 'Thank you for the update! Looking forward to the interview.');
     const result = await sendChatMessage(CHAT_AREA_ID, null, fd);
@@ -205,7 +207,11 @@ describe('Phase 6: Premium & Future Features (Tests 121–133)', () => {
     m.chatPartFindUnique.mockResolvedValue(null); // not a member
     const fd = new FormData();
     fd.set('body', 'Unauthorized message');
-    await expect(sendChatMessage(CHAT_AREA_ID, null, fd)).rejects.toThrow();
+    await expect(sendChatMessage(CHAT_AREA_ID, null, fd)).resolves.toEqual({
+      ok: false,
+      error: 'You no longer have access to this chat.',
+    });
+    expect(m.chatMessageCreate).not.toHaveBeenCalled();
   });
 
   // 128 Phase 6: Premium & Future Features JOB_UC_13.0 Participate in Job-Specific Chat Area (Premium)

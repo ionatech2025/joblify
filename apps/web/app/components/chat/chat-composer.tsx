@@ -26,9 +26,10 @@ export function ChatComposer({
       try {
         return await sendChatMessage(chatAreaId, prev, formData);
       } catch (err) {
-        // A thrown failure (offline, DB, lost membership) would otherwise reach
-        // the error boundary and take the typed message with it. A redirect
-        // (signed out) still has to navigate.
+        // A thrown failure (offline, DB) would otherwise reach the error
+        // boundary and take the typed message with it. A lost seat is returned,
+        // not thrown, so it gets its own message. A redirect (signed out) still
+        // has to navigate.
         unstable_rethrow(err);
         return {
           ok: false,
