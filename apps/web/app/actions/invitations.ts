@@ -12,8 +12,11 @@ import { inviteLimit } from '@/lib/ratelimit';
 import { logger } from '@/lib/observability/logger';
 import { type ActionResult, fail, succeed } from '@/lib/action-result';
 import { clientIp } from '@/lib/security/client-ip';
+import { formatDeadline } from '@/lib/jobs/deadline';
 
 const INVITATION_TTL_DAYS = 30;
+const DECLINE_COOLDOWN_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const ALREADY_INVITED =
   'You already invited this job seeker. The invitation is waiting for their answer.';
 
@@ -67,10 +70,18 @@ export async function inviteJobseeker(
         profileType,
       },
     },
-    select: { id: true, status: true, expiresAt: true },
+    select: { id: true, status: true, expiresAt: true, respondedAt: true },
   });
   if (existing?.status === 'PENDING' && existing.expiresAt > new Date()) {
     return fail(ALREADY_INVITED);
+  }
+  if (existing?.status === 'DECLINED' && existing.respondedAt) {
+    const again = new Date(existing.respondedAt.getTime() + DECLINE_COOLDOWN_DAYS * DAY_MS);
+    if (again > new Date()) {
+      return fail(
+        `This job seeker declined your invitation. You can invite them again from ${formatDeadline(again)}.`,
+      );
+    }
   }
   if (existing?.status === 'ACCEPTED') {
     const subscribed = await db.companySubscription.findUnique({
@@ -86,7 +97,7 @@ export async function inviteJobseeker(
     if (subscribed) return fail('This job seeker already accepted an invitation from you.');
   }
 
-  const expiresAt = new Date(Date.now() + INVITATION_TTL_DAYS * 24 * 60 * 60 * 1000);
+  const expiresAt = new Date(Date.now() + INVITATION_TTL_DAYS * DAY_MS);
 
   try {
     await withAudit(

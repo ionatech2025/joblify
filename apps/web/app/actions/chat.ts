@@ -170,8 +170,27 @@ export async function addChatParticipant(
     select: { id: true, jobSeekerProfile: { select: { profileType: true } } },
   });
   if (!seeker) return fail('Job seeker not found.');
-  if (area.kind === 'VIRTUAL_INTERN' && seeker.jobSeekerProfile?.profileType !== 'VIRTUAL_INTERN') {
-    return fail('Only virtual-intern profiles can join a virtual-intern chat area.');
+  if (area.kind === 'VIRTUAL_INTERN') {
+    if (seeker.jobSeekerProfile?.profileType !== 'VIRTUAL_INTERN') {
+      return fail('Only virtual-intern profiles can join a virtual-intern chat area.');
+    }
+    // Subscribing is the seeker's consent to hear from the company as an
+    // intern; without it, any public profile could be seated in a group chat.
+    const subscribed = await db.companySubscription.findUnique({
+      where: {
+        companyId_jobSeekerId_profileType: {
+          companyId: user.id,
+          jobSeekerId: seeker.id,
+          profileType: 'VIRTUAL_INTERN',
+        },
+      },
+      select: { id: true },
+    });
+    if (!subscribed) {
+      return fail(
+        'Only virtual interns who subscribe to your company can join its virtual-intern chat.',
+      );
+    }
   }
   if (area.kind === 'JOB') {
     const seat =

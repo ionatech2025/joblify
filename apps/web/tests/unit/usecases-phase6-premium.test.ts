@@ -24,6 +24,7 @@ const m = vi.hoisted(() => {
     chatPartFindUnique: vi.fn(),
     chatPartCreate: vi.fn(),
     appFindFirst: vi.fn(),
+    subFindUnique: vi.fn(),
     chatMessageCreate: vi.fn(),
     userFindFirst: vi.fn(),
     companyProfileFindUnique: vi.fn(),
@@ -63,6 +64,9 @@ vi.mock('@/lib/db', () => ({
     },
     jobApplication: {
       findFirst: m.appFindFirst,
+    },
+    companySubscription: {
+      findUnique: m.subFindUnique,
     },
     user: {
       findFirst: m.userFindFirst,
@@ -253,6 +257,7 @@ describe('Phase 6: Premium & Future Features (Tests 121–133)', () => {
       userType: 'JOB_SEEKER',
       jobSeekerProfile: { profileType: 'VIRTUAL_INTERN' },
     });
+    m.subFindUnique.mockResolvedValue({ id: 'sub-1' }); // subscribes to the company as an intern
     await expect(addVirtualInternToChat(USER_ID)).resolves.toEqual({ ok: true, data: undefined });
     expect(m.chatPartCreate).toHaveBeenCalled();
   });
