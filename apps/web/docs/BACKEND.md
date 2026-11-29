@@ -227,7 +227,10 @@ Résumé flow (browser upload, because the platform body limit is ~4.5 MB and r�
 3. The browser uploads straight to the store.
 4. The `registerResume` Server Action then **names** the object: `verifyStoredBlob` pins the host to our
    store, pins the prefix, and confirms existence through the SDK. The row stores the _store's_ URL,
-   type and size — never the request's. A disallowed or oversized object is deleted, not just refused.
+   type and size — never the request's. A disallowed or oversized object is deleted, not just refused,
+   and so is the object when its row cannot be written (`uploadResumeDirect` does the same). The
+   browser falls back to `uploadResumeDirect` only when `upload()` itself failed, never after the
+   file is stored, so a failed registration cannot leave a second copy behind.
 5. `resume-parse.workflow.ts` runs in `after()`: reads the bytes **through the SDK** (not `fetch`),
    magic-byte checks them, extracts text under budgets (`lib/resume/extract-text.ts`), parses, embeds.
 

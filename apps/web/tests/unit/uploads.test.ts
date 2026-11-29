@@ -168,21 +168,33 @@ describe('registerResume', () => {
 
   it('removes (not just refuses) an object of a disallowed type', async () => {
     m.verifyStoredBlob.mockResolvedValue({ ...STORE_BLOB, contentType: 'text/html' });
-    await expect(registerResume({ url: PDF_URL, title: 'x.pdf' })).rejects.toThrow();
+    expect(await registerResume({ url: PDF_URL, title: 'x.pdf' })).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/not an accepted résumé/),
+    });
     expect(m.deleteStored).toHaveBeenCalledWith(PDF_URL, 'private');
     expect(m.resumeCreate).not.toHaveBeenCalled();
   });
 
   it('removes an oversized object', async () => {
     m.verifyStoredBlob.mockResolvedValue({ ...STORE_BLOB, size: 6 * 1024 * 1024 });
-    await expect(registerResume({ url: PDF_URL, title: 'x.pdf' })).rejects.toThrow();
+    expect(await registerResume({ url: PDF_URL, title: 'x.pdf' })).toMatchObject({ ok: false });
     expect(m.deleteStored).toHaveBeenCalled();
   });
 
   it('enforces the per-account résumé quota', async () => {
     m.resumeCount.mockResolvedValue(10);
-    await expect(registerResume({ url: PDF_URL, title: 'x.pdf' })).rejects.toThrow(/up to 10/);
+    expect(await registerResume({ url: PDF_URL, title: 'x.pdf' })).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/up to 10/),
+    });
     expect(m.deleteStored).toHaveBeenCalled();
+  });
+
+  it('removes the stored file when the résumé row cannot be written', async () => {
+    m.resumeCreate.mockRejectedValue(new Error('db down'));
+    await expect(registerResume({ url: PDF_URL, title: 'cv.pdf' })).rejects.toThrow('db down');
+    expect(m.deleteStored).toHaveBeenCalledWith(PDF_URL, 'private');
   });
 
   it('schedules the parse off the response path', async () => {
@@ -252,6 +264,14 @@ describe('uploadResumeDirect', () => {
     expect(result).toMatchObject({ ok: false });
     expect(m.resumeCreate).not.toHaveBeenCalled();
     vi.unstubAllEnvs();
+  });
+
+  it('removes the stored file when the résumé row cannot be written', async () => {
+    m.resumeCreate.mockRejectedValue(new Error('db down'));
+    const fd = new FormData();
+    fd.set('file', pdfFile());
+    await expect(uploadResumeDirect(fd)).rejects.toThrow('db down');
+    expect(m.deleteStored).toHaveBeenCalledWith(PDF_URL, 'private');
   });
 
   it('enforces the per-account résumé quota', async () => {

@@ -69,9 +69,26 @@ function auditContext(h: Headers, actorId: string) {
   return { actorId, ip: clientIp(h), ua: h.get('user-agent') };
 }
 
+// A stored file with no row is a personal document that no delete and no
+// account erasure can ever find, so a failed write takes the file with it.
+async function createOrDiscard<T>(
+  userId: string,
+  locator: string,
+  create: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await create();
+  } catch (err) {
+    if ((await deleteStored(locator, 'private')) === 'failed') {
+      logger.error({ userId }, 'résumé file left in the store after its row failed to write');
+    }
+    throw err;
+  }
+}
+
 export async function registerResume(
   input: z.infer<typeof RegisterResume>,
-): Promise<RegisteredResume> {
+): Promise<ActionResult<RegisteredResume>> {
   const user = await requireRole('JOB_SEEKER');
   const parsed = RegisterResume.parse(input);
 
@@ -85,31 +102,31 @@ export async function registerResume(
   const typeOk = RESUME_MIME.includes(blob.contentType as ResumeMime);
   if (!typeOk || blob.size > RESUME_MAX_BYTES) {
     await deleteStored(blob.url, 'private');
-    throw new Error('That file is not an accepted résumé (PDF or Word .docx, up to 5 MB).');
+    return fail('That file is not an accepted résumé (PDF or Word .docx, up to 5 MB).');
   }
 
   if ((await activeResumeCount(user.id)) >= MAX_ACTIVE_RESUMES) {
     await deleteStored(blob.url, 'private');
-    throw new Error(
-      `You can keep up to ${MAX_ACTIVE_RESUMES} résumés. Delete one to upload another.`,
-    );
+    return fail(`You can keep up to ${MAX_ACTIVE_RESUMES} résumés. Delete one to upload another.`);
   }
 
   const h = await headers();
-  const resume = await withAudit(
-    auditContext(h, user.id),
-    { action: 'RESUME_UPLOADED', entity: 'resume', after: (r) => ({ id: r.id, title: r.title }) },
-    (tx) =>
-      tx.resume.create({
-        data: {
-          userId: user.id,
-          title: parsed.title.slice(0, 200),
-          fileBlobUrl: blob.url,
-          fileMime: blob.contentType,
-          fileSizeBytes: blob.size,
-        },
-        select: { id: true, title: true, createdAt: true },
-      }),
+  const resume = await createOrDiscard(user.id, blob.url, () =>
+    withAudit(
+      auditContext(h, user.id),
+      { action: 'RESUME_UPLOADED', entity: 'resume', after: (r) => ({ id: r.id, title: r.title }) },
+      (tx) =>
+        tx.resume.create({
+          data: {
+            userId: user.id,
+            title: parsed.title.slice(0, 200),
+            fileBlobUrl: blob.url,
+            fileMime: blob.contentType,
+            fileSizeBytes: blob.size,
+          },
+          select: { id: true, title: true, createdAt: true },
+        }),
+    ),
   );
 
   // Parse + embed off the response path (idempotent).
@@ -121,7 +138,11 @@ export async function registerResume(
     }
   });
 
-  return { id: resume.id, title: resume.title, createdAt: resume.createdAt.toISOString() };
+  return succeed({
+    id: resume.id,
+    title: resume.title,
+    createdAt: resume.createdAt.toISOString(),
+  });
 }
 
 /**
@@ -178,20 +199,22 @@ export async function uploadResumeDirect(
   }
 
   const h = await headers();
-  const resume = await withAudit(
-    auditContext(h, user.id),
-    { action: 'RESUME_UPLOADED', entity: 'resume', after: (r) => ({ id: r.id, title: r.title }) },
-    (tx) =>
-      tx.resume.create({
-        data: {
-          userId: user.id,
-          title: file.name.slice(0, 200),
-          fileBlobUrl: locator,
-          fileMime: mime,
-          fileSizeBytes: buffer.byteLength,
-        },
-        select: { id: true, title: true, createdAt: true },
-      }),
+  const resume = await createOrDiscard(user.id, locator, () =>
+    withAudit(
+      auditContext(h, user.id),
+      { action: 'RESUME_UPLOADED', entity: 'resume', after: (r) => ({ id: r.id, title: r.title }) },
+      (tx) =>
+        tx.resume.create({
+          data: {
+            userId: user.id,
+            title: file.name.slice(0, 200),
+            fileBlobUrl: locator,
+            fileMime: mime,
+            fileSizeBytes: buffer.byteLength,
+          },
+          select: { id: true, title: true, createdAt: true },
+        }),
+    ),
   );
 
   after(async () => {
