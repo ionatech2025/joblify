@@ -7,13 +7,15 @@ export function applicationsClosed(deadline: Date | null | undefined, now = new 
   return deadline != null && now.getTime() >= deadline.getTime() + DAY_MS;
 }
 
+/** A stored deadline later than this is still open, for raw SQL as `> cutoff`. */
+export function openDeadlineCutoff(now = new Date()): Date {
+  return new Date(now.getTime() - DAY_MS);
+}
+
 /** Prisma `where` fragment: no deadline, or one that is still open. */
 export function openDeadlineWhere(now = new Date()) {
   return {
-    OR: [
-      { applicationDeadline: null },
-      { applicationDeadline: { gt: new Date(now.getTime() - DAY_MS) } },
-    ],
+    OR: [{ applicationDeadline: null }, { applicationDeadline: { gt: openDeadlineCutoff(now) } }],
   };
 }
 

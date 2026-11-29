@@ -1,4 +1,5 @@
 import { db } from '@/lib/db';
+import { openDeadlineCutoff } from '@/lib/jobs/deadline';
 
 export type RecommendedJob = {
   id: string;
@@ -37,6 +38,14 @@ export async function getRecommendedJobs(
      WHERE jp.status = 'PUBLISHED'
        AND jp."deletedAt" IS NULL
        AND jp.embedding IS NOT NULL
+       AND (jp."applicationDeadline" IS NULL OR jp."applicationDeadline" > ${openDeadlineCutoff()})
+       AND NOT EXISTS (
+         SELECT 1 FROM job_applications ja
+          WHERE ja."jobPostId" = jp.id AND ja."jobSeekerId" = ${jobSeekerUserId}::uuid
+       )
+       AND EXISTS (
+         SELECT 1 FROM users u WHERE u.id = jp."companyId" AND u."deletedAt" IS NULL
+       )
   ORDER BY jp.embedding <=> r.embedding
      LIMIT ${limit}
   `;
