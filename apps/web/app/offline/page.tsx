@@ -16,8 +16,7 @@ export default function OfflinePage() {
         <p className="eyebrow m-0 mt-6">Offline</p>
         <h1 className="display m-0 mt-3 text-3xl text-fg sm:text-4xl">You&rsquo;re offline</h1>
         <p className="mt-3 text-fg-muted">
-          Joblify can&rsquo;t reach the network right now. Check your connection and try again —
-          pages you&rsquo;ve already visited may still be available.
+          Joblify can&rsquo;t reach the network right now. Check your connection and try again.
         </p>
         <Link href="/" className={`${buttonClasses('primary', 'lg')} mt-8 no-underline`}>
           Go to homepage
