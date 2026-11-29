@@ -191,7 +191,11 @@ describe('Phase 6: Premium & Future Features (Tests 121–133)', () => {
   // 126 Phase 6: Premium & Future Features JOB_UC_13.0 Participate in Job-Specific Chat Area (Premium)
   it('126. A message sent by an accepted applicant appears in the conversation thread and is visible to the company', async () => {
     m.chatPartFindUnique.mockResolvedValue({
-      chatArea: { companyId: 'comp-1', jobPost: { deletedAt: null } },
+      chatArea: {
+        companyId: 'comp-1',
+        company: { companyProfile: { verificationStatus: 'VERIFIED' } },
+        jobPost: { deletedAt: null },
+      },
     });
     const fd = new FormData();
     fd.set('body', 'Thank you for the update! Looking forward to the interview.');
