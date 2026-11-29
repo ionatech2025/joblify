@@ -19,6 +19,7 @@ const m = vi.hoisted(() => {
     appFindFirst: vi.fn(),
     appUpdate: vi.fn(),
     appUpdateMany: vi.fn(),
+    queryRaw: vi.fn(),
     notifCreate: vi.fn(),
     areaFindUnique: vi.fn(),
     partFindUnique: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock('@/lib/db', () => ({ db: { jobApplication: { findFirst: m.appFindFirst }
 vi.mock('@/lib/audit', () => ({
   withAudit: (_ctx: unknown, _meta: unknown, fn: (tx: unknown) => unknown) =>
     fn({
+      $queryRaw: m.queryRaw,
       jobApplication: { update: m.appUpdate, updateMany: m.appUpdateMany },
       notification: { create: m.notifCreate },
       chatArea: { findUnique: m.areaFindUnique },
@@ -99,6 +101,7 @@ beforeEach(() => {
   m.appFindFirst.mockResolvedValue({ ...APPLICATION });
   m.appUpdate.mockResolvedValue({});
   m.appUpdateMany.mockResolvedValue({ count: 1 });
+  m.queryRaw.mockResolvedValue([{ verificationStatus: 'VERIFIED' }]);
   m.partDeleteMany.mockResolvedValue({ count: 0 });
   m.notifCreate.mockResolvedValue({});
   m.areaFindUnique.mockResolvedValue(null);
@@ -130,6 +133,17 @@ describe('updateApplicantStatus', () => {
     const res = await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
     await runAfter();
     expect(res).toEqual({ ok: false, error: expect.stringMatching(/deleted their account/) });
+    expect(m.appUpdateMany).not.toHaveBeenCalled();
+    expect(m.notifCreate).not.toHaveBeenCalled();
+    expect(m.partCreate).not.toHaveBeenCalled();
+    expect(m.send).not.toHaveBeenCalled();
+  });
+
+  it('refuses a company whose verification was revoked, and sends the candidate nothing', async () => {
+    m.queryRaw.mockResolvedValue([{ verificationStatus: 'REJECTED' }]);
+    const res = await updateApplicantStatus(APP_ID, 'INTERVIEW_SCHEDULED', 'SUBMITTED');
+    await runAfter();
+    expect(res).toEqual({ ok: false, error: expect.stringMatching(/no longer verified/i) });
     expect(m.appUpdateMany).not.toHaveBeenCalled();
     expect(m.notifCreate).not.toHaveBeenCalled();
     expect(m.partCreate).not.toHaveBeenCalled();

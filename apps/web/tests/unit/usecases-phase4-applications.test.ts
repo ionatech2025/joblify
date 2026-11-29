@@ -56,12 +56,13 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
-const resumeStillLive = async () => [{}];
+// Every raw read in a write finds its row: the résumé still live, the company still verified.
+const rowStillThere = async () => [{ verificationStatus: 'VERIFIED' }];
 
 vi.mock('@/lib/audit', () => ({
   withAudit: (_ctx: unknown, _meta: unknown, fn: (tx: unknown) => unknown) =>
     fn({
-      $queryRaw: resumeStillLive,
+      $queryRaw: rowStillThere,
       jobApplication: { create: m.appCreate, update: m.appUpdate, updateMany: m.appUpdateMany },
       notification: { create: m.notifCreate },
       chatArea: { findUnique: m.chatAreaFindUnique },
