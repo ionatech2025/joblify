@@ -4,60 +4,90 @@ import { ConsoleWidth } from '@/app/components/console/shell';
 import { Breadcrumb, ControlPanel } from '@/app/components/console/control-panel';
 import { VerificationQueue } from './verification-queue';
 import { JobReportsQueue } from './job-reports';
+import { VerifiedCompanies } from './verified-companies';
 
 export const metadata = { title: 'Admin' };
 
 const VERIFICATION_HEADING = 'verification-queue-heading';
 const REPORTS_HEADING = 'job-reports-heading';
+const VERIFIED_HEADING = 'verified-companies-heading';
+const VERIFIED_SHOWN = 50;
 
 export default async function AdminPage() {
   await requireRole('ADMIN');
 
-  const [pending, reports, jobSeekerCount, companyCount, publishedJobCount] = await Promise.all([
-    db.companyProfile.findMany({
-      where: { verificationStatus: 'PENDING' },
-      // Oldest first, so a ceiling here trims the newest arrivals rather than
-      // the ones that have been waiting longest.
-      orderBy: { createdAt: 'asc' },
-      take: 100,
-      select: {
-        id: true,
-        companyName: true,
-        industry: true,
-        companySize: true,
-        description: true,
-        website: true,
-        address: true,
-        contactPersonName: true,
-        contactPersonPosition: true,
-        createdAt: true,
-        updatedAt: true,
-        rejectionReason: true,
-        user: { select: { phone: true } },
-      },
-    }),
-    db.jobReport.findMany({
-      where: { status: 'OPEN' },
-      orderBy: { createdAt: 'asc' },
-      take: 100,
-      select: {
-        id: true,
-        reason: true,
-        details: true,
-        createdAt: true,
-        jobPost: {
-          select: {
-            title: true,
-            slug: true,
-            company: { select: { companyProfile: { select: { companyName: true } } } },
+  const [pending, verified, reports, jobSeekerCount, companyCount, publishedJobCount] =
+    await Promise.all([
+      db.companyProfile.findMany({
+        where: { verificationStatus: 'PENDING' },
+        // Oldest first, so a ceiling here trims the newest arrivals rather than
+        // the ones that have been waiting longest.
+        orderBy: { createdAt: 'asc' },
+        take: 100,
+        select: {
+          id: true,
+          companyName: true,
+          industry: true,
+          companySize: true,
+          description: true,
+          website: true,
+          address: true,
+          contactPersonName: true,
+          contactPersonPosition: true,
+          createdAt: true,
+          updatedAt: true,
+          rejectionReason: true,
+          user: { select: { phone: true } },
+        },
+      }),
+      // shortcut: only the most recently verified are listed (a scam tends to
+      // surface soon after verification, and an older one through a report);
+      // add a name search when there are more verified companies than this.
+      db.companyProfile.findMany({
+        where: { verificationStatus: 'VERIFIED' },
+        orderBy: { reviewedAt: { sort: 'desc', nulls: 'last' } },
+        take: VERIFIED_SHOWN,
+        select: {
+          id: true,
+          companyName: true,
+          slug: true,
+          updatedAt: true,
+          reviewedAt: true,
+          user: {
+            select: {
+              _count: {
+                select: { jobsPosted: { where: { status: 'PUBLISHED', deletedAt: null } } },
+              },
+            },
           },
         },
-      },
-    }),
-    db.user.count({ where: { userType: 'JOB_SEEKER', deletedAt: null } }),
-    db.user.count({ where: { userType: 'COMPANY', deletedAt: null } }),
-    db.jobPost.count({ where: { status: 'PUBLISHED', deletedAt: null } }),
-  ]);
+      }),
+      db.jobReport.findMany({
+        where: { status: 'OPEN' },
+        orderBy: { createdAt: 'asc' },
+        take: 100,
+        select: {
+          id: true,
+          reason: true,
+          details: true,
+          createdAt: true,
+          jobPost: {
+            select: {
+              title: true,
+              slug: true,
+              company: {
+                select: {
+                  companyProfile: { select: { companyName: true, verificationStatus: true } },
+                },
+              },
+            },
+          },
+        },
+      }),
+      db.user.count({ where: { userType: 'JOB_SEEKER', deletedAt: null } }),
+      db.user.count({ where: { userType: 'COMPANY', deletedAt: null } }),
+      db.jobPost.count({ where: { status: 'PUBLISHED', deletedAt: null } }),
+    ]);
 
   return (
     <main>
@@ -119,6 +149,26 @@ export default async function AdminPage() {
             jobTitle: r.jobPost.title,
             jobSlug: r.jobPost.slug,
             companyName: r.jobPost.company.companyProfile?.companyName ?? 'Company',
+            companyVerified: r.jobPost.company.companyProfile?.verificationStatus === 'VERIFIED',
+          }))}
+        />
+
+        <div className="mt-6 mb-2">
+          <h2 id={VERIFIED_HEADING} tabIndex={-1} className="text-fg text-[14px] font-semibold">
+            Verified companies
+          </h2>
+          <p className="text-fg-muted text-[12px]">
+            The {VERIFIED_SHOWN} most recently verified. Revoking one takes down its published jobs,
+            warns their applicants and closes its chats.
+          </p>
+        </div>
+        <VerifiedCompanies
+          headingId={VERIFIED_HEADING}
+          initial={verified.map(({ user, updatedAt, reviewedAt, ...c }) => ({
+            ...c,
+            updatedAt: updatedAt.toISOString(),
+            reviewedAt: reviewedAt?.toISOString() ?? null,
+            liveJobs: user._count.jobsPosted,
           }))}
         />
       </ConsoleWidth>

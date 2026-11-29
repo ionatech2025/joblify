@@ -6,6 +6,7 @@ import { Flag } from 'lucide-react';
 import { resolveJobReport } from '@/app/actions/admin';
 import { Badge } from '@/app/components/ui/badge';
 import { Button } from '@/app/components/ui/button';
+import { Checkbox } from '@/app/components/ui/form';
 import { EmptyState } from '@/app/components/ui/empty-state';
 import { ListView, type ListColumn } from '@/app/components/console/list-view';
 import { TimeStamp } from '@/app/components/ui/timestamp';
@@ -21,6 +22,8 @@ export type OpenReport = {
   jobTitle: string;
   jobSlug: string;
   companyName: string;
+  /** Offers revoking the company along with the job. */
+  companyVerified: boolean;
 };
 
 const REASON_LABEL: Record<string, string> = {
@@ -42,12 +45,14 @@ export function JobReportsQueue({
 }) {
   const [rows, setRows] = useState(initial);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [revokeCompany, setRevokeCompany] = useState(false);
   const [, startTransition] = useTransition();
   const focus = useFocusAfterRender();
 
   function decide(
     report: OpenReport,
-    resolution: { outcome: 'ACTIONED'; reason: string } | { outcome: 'DISMISSED' },
+    resolution:
+      { outcome: 'ACTIONED'; reason: string; revokeCompany?: boolean } | { outcome: 'DISMISSED' },
   ) {
     setRemoving(null);
     const prev = rows;
@@ -56,7 +61,13 @@ export function JobReportsQueue({
     startTransition(async () => {
       try {
         unwrap(await resolveJobReport(report.id, resolution));
-        toast.success(resolution.outcome === 'ACTIONED' ? 'Job removed' : 'Report dismissed');
+        toast.success(
+          resolution.outcome === 'DISMISSED'
+            ? 'Report dismissed'
+            : resolution.revokeCompany
+              ? `Job removed and ${report.companyName} revoked`
+              : 'Job removed',
+        );
       } catch (err) {
         setRows(prev);
         toast.error(
@@ -127,12 +138,28 @@ export function JobReportsQueue({
             label={`Reason for removing ${r.jobTitle}`}
             hint="Kept in the audit log. The company and every applicant are told it was removed."
             submitLabel="Remove job"
-            onSubmit={(reason) => decide(r, { outcome: 'ACTIONED', reason })}
+            onSubmit={(reason) =>
+              decide(
+                r,
+                r.companyVerified && revokeCompany
+                  ? { outcome: 'ACTIONED', reason, revokeCompany: true }
+                  : { outcome: 'ACTIONED', reason },
+              )
+            }
             onCancel={() => {
               focus(`remove-${r.id}`);
               setRemoving(null);
             }}
-          />
+          >
+            {r.companyVerified ? (
+              <Checkbox
+                label={`Also revoke ${r.companyName}'s verification and take down its other jobs`}
+                checked={revokeCompany}
+                onChange={(e) => setRevokeCompany(e.target.checked)}
+                className="text-[12px]"
+              />
+            ) : null}
+          </ReasonForm>
         ) : (
           <div className="flex justify-end gap-1.5">
             <Button
@@ -147,7 +174,10 @@ export function JobReportsQueue({
               id={`remove-${r.id}`}
               size="sm"
               variant="danger"
-              onClick={() => setRemoving(r.id)}
+              onClick={() => {
+                setRevokeCompany(false);
+                setRemoving(r.id);
+              }}
             >
               Remove job
             </Button>

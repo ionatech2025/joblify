@@ -370,6 +370,7 @@ describe('Console list surfaces (SavedList, SavedSearchList, JobReportsQueue, Re
             jobTitle: 'Fake Data Entry',
             jobSlug: 'fake-data-entry',
             companyName: 'Shady LLC',
+            companyVerified: true,
           },
         ]}
       />,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/app/components/ui/button';
 import { Field, Textarea } from '@/app/components/ui/form';
 
@@ -39,12 +39,15 @@ export function ReasonForm({
   submitLabel,
   onSubmit,
   onCancel,
+  children,
 }: {
   label: string;
   hint: string;
   submitLabel: string;
   onSubmit: (reason: string) => void;
   onCancel: () => void;
+  /** Extra controls between the reason and the buttons. */
+  children?: ReactNode;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [reason, setReason] = useState('');
@@ -74,6 +77,7 @@ export function ReasonForm({
           onChange={(e) => setReason(e.target.value)}
         />
       </Field>
+      {children}
       <div className="flex justify-end gap-1.5">
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
           Cancel
