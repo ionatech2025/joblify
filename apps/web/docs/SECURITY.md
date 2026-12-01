@@ -97,9 +97,12 @@ instance, and a limiter fault still never 500s a route.
 | `accountExportLimit`  | 2 / day     | userId     |
 | `searchLimit`         | 100 / min   | IP         |
 | `viewBeaconLimit`     | 120 / hour  | IP         |
-| `unsubscribeLimit`    | 30 / hour   | IP         |
 
 Sign-in/sign-up are Clerk-hosted and throttled by Clerk. Adjust limits from observability data.
+
+The one-click unsubscribe POST (`/api/v1/email/unsubscribe`, RFC 8058) has no per-IP limit on
+purpose: Gmail and Outlook send it for many people from shared addresses, and a refusal leaves
+someone subscribed. Its HMAC-signed token is the guard, and it can only switch the digest off.
 
 ## Bot protection
 
