@@ -1,4 +1,5 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
+import type * as ResendModule from '@/lib/email/resend';
 import { Prisma } from '@prisma/client';
 
 const m = vi.hoisted(() => {
@@ -29,6 +30,8 @@ const m = vi.hoisted(() => {
     send: vi.fn(),
     runResumeParse: vi.fn(),
     runMatchScore: vi.fn(),
+    captureException: vi.fn(),
+    afterCallbacks: [] as Array<() => unknown>,
   };
 });
 
@@ -62,19 +65,27 @@ vi.mock('@/lib/cache', () => ({
     notifications: () => 'n',
   },
 }));
-vi.mock('@/lib/email/resend', () => ({
-  resend: () => ({ emails: { send: m.send } }),
-  EMAIL_FROM: 'x@joblify.test',
+vi.mock('resend', () => ({
+  Resend: class {
+    emails = { send: m.send };
+  },
+}));
+vi.mock('@/lib/email/resend', async (importOriginal) => ({
+  ...(await importOriginal<typeof ResendModule>()),
   isEmailSuppressed: m.isEmailSuppressed,
 }));
 vi.mock('@/lib/email/templates', () => ({
   applicationConfirm: () => ({ subject: 's', text: 't', html: 'h' }),
 }));
 vi.mock('@/lib/observability/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
-vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
+vi.mock('@sentry/nextjs', () => ({ captureException: m.captureException }));
 vi.mock('next/cache', () => ({ updateTag: vi.fn() }));
 vi.mock('next/headers', () => ({ headers: async () => new Map() }));
-vi.mock('next/server', () => ({ after: (_fn: () => unknown) => void 0 }));
+vi.mock('next/server', () => ({
+  after: (fn: () => unknown) => {
+    m.afterCallbacks.push(fn);
+  },
+}));
 vi.mock('@/workflows/resume-parse.workflow', () => ({ runResumeParse: m.runResumeParse }));
 vi.mock('@/workflows/match-score.workflow', () => ({ runMatchScore: m.runMatchScore }));
 
@@ -99,6 +110,8 @@ function fd(over: Record<string, string | null> = {}) {
 describe('submitApplication', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('RESEND_API_KEY', 're_test');
+    m.afterCallbacks.length = 0;
     m.checkBotId.mockResolvedValue({ isBot: false });
     m.requireRole.mockResolvedValue({ id: 'user1', email: 'a@x.com', firstName: 'A' });
     m.applyLimit.mockResolvedValue({ success: true });
@@ -115,7 +128,7 @@ describe('submitApplication', () => {
     m.appFindUnique.mockResolvedValue(null);
     m.appCreate.mockResolvedValue({ id: 'app1', status: 'SUBMITTED' });
     m.isEmailSuppressed.mockResolvedValue(false);
-    m.send.mockResolvedValue({});
+    m.send.mockResolvedValue({ data: { id: 'email1' }, error: null });
   });
 
   it('fails CLOSED: a job whose company has no profile row cannot be applied to', async () => {
@@ -293,6 +306,19 @@ describe('submitApplication', () => {
     expect(data.resumeId).toBe(RESUME_ID);
     expect(data.coverLetter).toBe('hi');
     expect(data.status).toBe('SUBMITTED');
+  });
+
+  it('reports a confirmation email that Resend refuses', async () => {
+    m.send.mockResolvedValue({
+      data: null,
+      error: { name: 'validation_error', message: 'The to address is invalid' },
+    });
+    await submitApplication(fd());
+    for (const cb of m.afterCallbacks.splice(0)) await cb();
+    expect(m.send).toHaveBeenCalledTimes(1);
+    expect(m.captureException).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining('validation_error') }),
+    );
   });
 });
 
