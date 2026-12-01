@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-02 — What a form says when it fails
+
+- **One error mapper:** every form and button that calls a Server Action reads a failure through
+  `errorMessage()` in `lib/action-result.ts`. A reason the action returned shows as written. A
+  fault reads "Something went wrong on our side", says what was typed is still there on a form,
+  and asks for a retry. A dropped connection reads as a connection problem. No form shows React's
+  production paragraph, "Failed to fetch" or a raw server message any more.
+- **Redirects are not errors:** Next ends an action that redirects by rejecting its promise. The
+  mapper rethrows it, so an expired session goes to sign-in, and creating a chat area, accepting
+  an invitation or following a company without a profile no longer shows a "NEXT_REDIRECT" toast.
+  The apply form keeps its own wording and lets the redirect through too.
+- **Real reasons:** the résumé builder returns its 10-résumé limit instead of throwing it, so a
+  jobseeker at the limit is told why. The save-job star no longer blames the connection for a
+  reason the server gave.
+- **The profile form** no longer blames Bio, Education or Skills for a server fault.
+- **Saved drafts stay gone:** after a save or Discard, the profile, post-job, company settings and
+  employer setup forms no longer put the values straight back as a draft.
+- **Admin decisions:** a failed rejection, revocation or job removal reopens the reason form with
+  the reason the admin typed, and a job removal keeps its "also revoke" tick.
+- **Résumé downloads:** a failed download opened from a link shows a short page (session ended
+  with a sign-in link, no longer available, wait a few minutes, or try again) instead of raw JSON.
+- **Bio coach:** a lapsed session says the session ended and links to sign in, instead of "busy,
+  try again".
+
 ## 2026-12-02 — Email and notification reliability
 
 - **Refused emails are seen:** the status-change, apply-confirmation and company-verification

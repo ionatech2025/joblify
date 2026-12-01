@@ -211,7 +211,9 @@ A route the browser calls with `fetch()` answers a signed-out caller with
 `401 { error: 'unauthenticated' }` via `currentUser()`, never `requireUser()` or
 `requireRole()`. Those redirect to `/sign-in`, and `fetch()` follows the redirect and hands
 the caller the sign-in page with a 200 (the data export once saved it as the person's
-export). The caller then tells the person to sign in again, as `export-button.tsx` does.
+export). The caller then tells the person to sign in again, as `export-button.tsx` and
+`bio-coach-panel.tsx` do. A route the browser _navigates_ to, like the résumé download, answers
+a failure with a short HTML page when the request accepts `text/html`, and JSON otherwise.
 
 ## Offline and the service worker
 
@@ -269,24 +271,43 @@ real string).
 | Expected failure | rate limit, validation, passed deadline, expired invitation, plan gate copy | `return fail('…')`                                                               |
 | Fault            | not signed in, not the owner, DB down, programmer error                     | `throw` — `AuthError`, `assertPlan`, or let it propagate to `error.tsx` + Sentry |
 
-Client side, `unwrap()` re-throws an expected failure **on the client**, where
-nothing redacts it — so an existing `try/catch` + `err.message` handler keeps
-working and now shows the real text:
+Client side, `unwrap()` re-throws an expected failure **on the client** as an
+`ActionFailure`, and every `catch` around an action call reads the error through
+`errorMessage()`. Never render `err.message` yourself:
 
 ```tsx
 try {
   const id = unwrap(await postJob(values));
 } catch (err) {
-  toast.error("Couldn't post", err instanceof Error ? err.message : 'Try again.');
+  toast.error("Couldn't post", errorMessage(err));
 }
 ```
+
+| What reached the `catch`                            | What the person reads                                                                                                                  |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| An `ActionFailure` from `unwrap()`                  | The reason the action returned, as written                                                                                             |
+| A `TypeError` from fetch (`Failed to fetch`, …)     | `CONNECTION_LOST`: check the connection and try again                                                                                  |
+| Anything else (a fault, redacted or not)            | The fallback: `SERVER_FAULT` by default, which says what was typed is still here; `SERVER_FAULT_SHORT` for a button with nothing typed |
+| A `redirect()` or `notFound()` (`NEXT_REDIRECT`, …) | Nothing: `errorMessage()` rethrows it with `unstable_rethrow()`, so the navigation happens                                             |
+
+The redirect row matters because Next ends an action that redirects by rejecting
+its promise. An expired session's sign-in, and any action that navigates on
+success (`openJobChatArea`, `leaveChat`, `deleteMyAccount`, `respondToInvitation`
+without a profile), would otherwise show a toast reading "NEXT_REDIRECT". Call
+`errorMessage()` first in the `catch`, before any rollback, so a redirect leaves
+the screen as it is. Never blame the person's own fields for a fault: the client
+schema has already checked them.
 
 Use `useActionState` instead where the failure should render inline and the form
 must keep its draft — `sendChatMessage` + `chat-composer.tsx` is the example. The
 composer wraps the action in a `try/catch`, so a fault (offline, DB, lost
 membership) also renders inline instead of reaching `error.tsx` with the draft.
 The `catch` calls `unstable_rethrow(err)` first, so a sign-in `redirect()` still
-navigates.
+navigates. `apply-form.tsx` does the same, because its own wording says the
+application may already have gone through.
+
+A failed decision that took typed input gives the input back: the admin lists
+reopen the reason form with the reason that was sent.
 
 ## Calling Server Actions from forms
 
@@ -305,7 +326,11 @@ When you need transitions / pending state / error capture, wrap:
 const [isPending, startTransition] = useTransition();
 function onSubmit(formData: FormData) {
   startTransition(async () => {
-    try { await submitApplication(formData); } catch (err) { ... }
+    try {
+      unwrap(await saveSearch(input));
+    } catch (err) {
+      toast.error("Couldn't save this search", errorMessage(err, SERVER_FAULT_SHORT));
+    }
   });
 }
 ```
