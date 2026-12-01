@@ -54,6 +54,14 @@ export async function POST(req: Request) {
           logger.warn({ clerkUserId: evt.data.id }, 'clerk user has no primary email');
           break;
         }
+        const mirrored = await db.user.findUnique({
+          where: { clerkUserId: evt.data.id },
+          select: { email: true },
+        });
+        // A bounce suppresses the address, not the person: a new address
+        // starts deliverable, or a candidate who fixed a typo never hears
+        // about an interview again.
+        const newAddress = mirrored && mirrored.email !== email;
         await db.user.upsert({
           where: { clerkUserId: evt.data.id },
           update: {
@@ -61,6 +69,7 @@ export async function POST(req: Request) {
             firstName: evt.data.first_name ?? null,
             lastName: evt.data.last_name ?? null,
             avatarUrl: evt.data.image_url ?? null,
+            ...(newAddress && { emailSuppressedAt: null, emailSuppressionReason: null }),
           },
           create: {
             clerkUserId: evt.data.id,

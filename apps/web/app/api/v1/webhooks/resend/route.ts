@@ -7,7 +7,7 @@ import { logger } from '@/lib/observability/logger';
 // Resend webhook handler. Tracks delivery state for transactional + digest
 // emails. Stored events: email.sent / delivered / opened / bounced /
 // complained. We don't persist all of these — just enough for compliance
-// (bounce + complaint suppression).
+// (bounce suppression, and a complaint switching the digest off).
 
 type ResendEvent = {
   type: string;
@@ -45,20 +45,40 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'invalid signature' }, { status: 400 });
   }
 
-  // Suppress hard bounces + complaints so the digest (and transactional sends)
-  // skip them — protects sender reputation and satisfies CAN-SPAM / GDPR.
-  if (evt.type === 'email.bounced' || evt.type === 'email.complained') {
-    const emails = evt.data.to ?? [];
-    if (emails.length > 0) {
-      const result = await db.user.updateMany({
-        where: { email: { in: emails }, emailSuppressedAt: null },
-        data: {
-          emailSuppressedAt: new Date(),
-          emailSuppressionReason: evt.type === 'email.bounced' ? 'BOUNCED' : 'COMPLAINED',
-        },
+  const emails = evt.data.to ?? [];
+
+  // A hard bounce means the address cannot take mail, so every send skips it
+  // (sender reputation). The Clerk webhook clears this when the address changes.
+  if (evt.type === 'email.bounced' && emails.length > 0) {
+    const result = await db.user.updateMany({
+      where: { email: { in: emails }, emailSuppressedAt: null },
+      data: { emailSuppressedAt: new Date(), emailSuppressionReason: 'BOUNCED' },
+    });
+    logger.warn({ type: evt.type, matched: result.count }, 'recipients suppressed');
+  }
+
+  // A spam report withdraws consent to marketing mail, like the one-click
+  // unsubscribe. It is not a reason to stop interview, offer or status emails
+  // the candidate is waiting for.
+  if (evt.type === 'email.complained' && emails.length > 0) {
+    const optedOut = await db.user.updateManyAndReturn({
+      where: { email: { in: emails }, digestOptIn: true },
+      data: { digestOptIn: false },
+      select: { id: true },
+    });
+    if (optedOut.length > 0) {
+      await db.auditEvent.createMany({
+        data: optedOut.map(({ id }) => ({
+          actorId: id,
+          action: 'CONSENT_UPDATED' as const,
+          entity: 'user',
+          entityId: id,
+          before: { digestOptIn: true },
+          after: { digestOptIn: false, via: 'spam-complaint' },
+        })),
       });
-      logger.warn({ type: evt.type, matched: result.count }, 'recipients suppressed');
     }
+    logger.warn({ type: evt.type, matched: optedOut.length }, 'digest switched off on complaint');
   }
 
   logger.info({ type: evt.type, emailId: evt.data.email_id }, 'resend webhook');

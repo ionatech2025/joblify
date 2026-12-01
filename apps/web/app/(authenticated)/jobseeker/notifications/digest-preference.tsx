@@ -69,8 +69,8 @@ export function DigestPreference({
         </p>
         {addressSuppressed && (
           <p className="text-danger mt-1 mb-0 text-[12px]">
-            Messages to your address were rejected or reported as spam, so we cannot email you until
-            you update it.
+            Messages to your address bounced, so we cannot email you until you change it under
+            Manage account in the account menu.
           </p>
         )}
       </div>
