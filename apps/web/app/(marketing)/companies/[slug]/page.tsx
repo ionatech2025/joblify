@@ -137,7 +137,7 @@ async function CompanyDetailBody({ slug }: { slug: string }) {
             <EmptyState
               icon={<Briefcase />}
               title="No open positions right now"
-              description="Subscribe to this company and you'll be notified the moment they publish a role."
+              description="New roles show up here when they publish one. Subscribing puts you on their list of interested candidates, so their team can invite you."
             />
           ) : (
             <ul className="grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2">

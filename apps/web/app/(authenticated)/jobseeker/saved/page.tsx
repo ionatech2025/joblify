@@ -98,7 +98,18 @@ export default async function SavedJobsPage() {
             </span>
           </div>
           <p className="text-fg-muted mb-2 text-[12px]">
-            Re-run a search in one click, or get new matches in your daily digest.
+            Re-run a search in one click.{' '}
+            {user.digestOptIn ? (
+              'New matches arrive in your daily digest email.'
+            ) : (
+              <>
+                New matches are not emailed while your daily digest is off.{' '}
+                <Link href="/jobseeker/notifications" className="text-brand underline">
+                  Turn it on in Notifications
+                </Link>
+                .
+              </>
+            )}
           </p>
           <SavedSearchList initial={savedSearches} focusFallbackId={SAVED_SEARCHES_HEADING} />
         </section>
