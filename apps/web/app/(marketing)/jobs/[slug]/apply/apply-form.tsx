@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
+import { unstable_rethrow, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { type ApplyDraft, useApplyDraftStore } from '@/lib/stores/apply-draft';
@@ -70,9 +70,11 @@ export function ApplyForm({
       let result: Awaited<ReturnType<typeof submitApplication>>;
       try {
         result = await submitApplication(formData);
-      } catch {
+      } catch (err) {
         // Expected refusals are returned, so a throw is a dropped connection
-        // ("Failed to fetch") or a server fault whose text production redacts.
+        // ("Failed to fetch"), a server fault whose text production redacts,
+        // or an expired session's redirect to sign-in.
+        unstable_rethrow(err);
         setError(
           "We couldn't send your application. Check your connection and submit again. If it already went through, we'll tell you rather than send it twice.",
         );
