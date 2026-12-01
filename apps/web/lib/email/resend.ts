@@ -27,7 +27,7 @@ export async function sendEmail(
   }
 }
 
-// True if the address bounced or filed a complaint. Transactional callers should
+// True if mail to the address hard-bounced. Transactional callers should
 // skip sending to suppressed recipients; bulk senders filter at the query level.
 //
 // findFirst, not findUnique: email is only unique among active rows (a
