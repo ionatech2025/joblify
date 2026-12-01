@@ -154,6 +154,32 @@ describe('ApplyForm', () => {
     expect(alert.textContent).toMatch(/submit again/i);
   });
 
+  it('lets an expired session go to sign-in instead of saying the application was not sent', async () => {
+    class Boundary extends Component<{ children: ReactNode }, { caught: boolean }> {
+      state = { caught: false };
+      static getDerivedStateFromError() {
+        return { caught: true };
+      }
+      render() {
+        return this.state.caught ? <p>navigated away</p> : this.props.children;
+      }
+    }
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    submit.mockRejectedValue(
+      Object.assign(new Error('NEXT_REDIRECT'), { digest: 'NEXT_REDIRECT;push;/sign-in;307;' }),
+    );
+    render(
+      <Boundary>
+        <ApplyForm {...props} />
+      </Boundary>,
+    );
+    await submitFilled(user);
+
+    await screen.findByText('navigated away');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('tells a retry that finds the application it was received, and links to it', async () => {
     const user = userEvent.setup();
     submit.mockResolvedValue({ ok: true, data: 'already-applied' });
