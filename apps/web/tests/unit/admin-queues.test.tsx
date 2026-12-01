@@ -298,6 +298,69 @@ describe('VerifiedCompanies', () => {
   });
 });
 
+// A refused or failed decision puts the row back; the reason the admin typed
+// has to come back with it, not be retyped from memory.
+describe('a failed decision keeps the typed reason', () => {
+  const FAULT = Object.assign(new Error('An error occurred in the Server Components render.'), {
+    digest: '1',
+  });
+
+  it('when rejecting a company', async () => {
+    const user = userEvent.setup();
+    m.verifyCompany.mockRejectedValue(FAULT);
+    render(<VerificationQueue headingId="queue-heading" initial={[company('a', 'Acme')]} />);
+    await user.click(screen.getByRole('button', { name: 'Reject' }));
+    await user.type(screen.getByRole('textbox'), 'Website does not resolve');
+    await user.click(
+      within(screen.getByRole('textbox').closest('form')!).getByRole('button', { name: 'Reject' }),
+    );
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(/try again/i);
+    const reason = screen.getByRole('textbox', { name: 'Reason for rejecting Acme' });
+    expect((reason as HTMLTextAreaElement).value).toBe('Website does not resolve');
+  });
+
+  it('when revoking a company', async () => {
+    const user = userEvent.setup();
+    m.revokeCompanyVerification.mockResolvedValue({ ok: false, error: 'Reload the page.' });
+    render(<VerifiedCompanies headingId="queue-heading" initial={[verified('a', 'Acme')]} />);
+    await user.click(screen.getByRole('button', { name: 'Revoke' }));
+    await user.type(screen.getByRole('textbox'), 'Charges a training fee');
+    await user.click(
+      within(screen.getByRole('textbox').closest('form')!).getByRole('button', { name: 'Revoke' }),
+    );
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Reload the page.');
+    const reason = screen.getByRole('textbox', { name: 'Reason for revoking Acme' });
+    expect((reason as HTMLTextAreaElement).value).toBe('Charges a training fee');
+  });
+
+  it('when removing a reported job, with the revocation still ticked', async () => {
+    const user = userEvent.setup();
+    m.resolveJobReport.mockRejectedValue(FAULT);
+    render(
+      <JobReportsQueue headingId="queue-heading" initial={[report('r1', 'Fake Data Entry')]} />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Remove job' }));
+    await user.type(screen.getByRole('textbox'), 'Asks for a registration fee');
+    await user.click(screen.getByRole('checkbox', { name: /also revoke shady llc/i }));
+    await user.click(
+      within(screen.getByRole('textbox').closest('form')!).getByRole('button', {
+        name: 'Remove job',
+      }),
+    );
+
+    const reason = await screen.findByRole('textbox', {
+      name: 'Reason for removing Fake Data Entry',
+    });
+    expect((reason as HTMLTextAreaElement).value).toBe('Asks for a registration fee');
+    expect(
+      (screen.getByRole('checkbox', { name: /also revoke shady llc/i }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+  });
+});
+
 describe('AdminPage', () => {
   it('lists each platform metric term before its value, and passes the owner phone and reviewed version to the queue', async () => {
     m.requireRole.mockResolvedValue({ id: 'admin1' });
