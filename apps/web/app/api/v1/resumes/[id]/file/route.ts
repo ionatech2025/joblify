@@ -26,17 +26,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * A non-authorised caller gets 404, not 403, so ids cannot be probed.
  */
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
   const user = await currentUser();
-  if (!user) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!user) return failure(req, 401, 'unauthenticated');
 
   const rl = await resumeDownloadLimit(user.id);
-  if (!rl.success) return NextResponse.json({ error: 'rate-limited' }, { status: 429 });
+  if (!rl.success) return failure(req, 429, 'rate-limited');
 
   const { id } = await params;
-  if (!UUID.test(id)) return notFound();
+  if (!UUID.test(id)) return failure(req, 404, 'not found');
 
   const resume = await db.resume.findUnique({
     where: { id },
@@ -50,7 +50,7 @@ export async function GET(
       user: { select: { deletedAt: true } },
     },
   });
-  if (!resume) return notFound();
+  if (!resume) return failure(req, 404, 'not found');
 
   let allowed = false;
   if (resume.userId === user.id) {
@@ -66,7 +66,7 @@ export async function GET(
     });
     allowed = grant !== null;
   }
-  if (!allowed) return notFound();
+  if (!allowed) return failure(req, 404, 'not found');
 
   const mime = RESUME_MIME.includes(resume.fileMime as ResumeMime)
     ? resume.fileMime
@@ -89,16 +89,48 @@ export async function GET(
       return new Response(Buffer.from(bytes), { headers });
     }
     const opened = await openBlobStream(resume.fileBlobUrl);
-    if (!opened) return notFound();
+    if (!opened) return failure(req, 404, 'not found');
     return new Response(opened.stream, { headers });
   } catch (err) {
     logger.error({ err, resumeId: resume.id }, 'resume download failed');
-    return NextResponse.json({ error: 'file unavailable' }, { status: 502 });
+    return failure(req, 502, 'file unavailable');
   }
 }
 
-function notFound(): Response {
-  return NextResponse.json({ error: 'not found' }, { status: 404 });
+/**
+ * Every link to this route is a plain navigation (in place from the résumé
+ * list, in a new tab from the builder and the applicants board), so a failure
+ * answered with JSON put {"error":…} where the person's page was. A navigation
+ * gets a page that says what happened; a fetch caller still gets JSON.
+ */
+function failure(req: Request, status: 401 | 404 | 429 | 502, error: string): Response {
+  if (!req.headers.get('accept')?.includes('text/html')) {
+    return NextResponse.json({ error }, { status });
+  }
+  // A parsed URL's path has quotes and angle brackets percent-encoded, so it is
+  // safe inside a double-quoted attribute.
+  const path = new URL(req.url).pathname;
+  const body = {
+    401: `<p>Your session has ended. <a href="/sign-in?redirect_url=${encodeURIComponent(path)}">Sign in again</a> to open this résumé.</p>`,
+    404: '<p>This résumé is no longer available. It may have been deleted, or the application it came with was withdrawn.</p><p><a href="/">Go to Joblify</a></p>',
+    429: `<p>You have opened a lot of résumés in a short time. Wait a few minutes, then <a href="${path}">try again</a>.</p>`,
+    502: `<p>We could not fetch the file just now. <a href="${path}">Try again</a> in a few minutes.</p>`,
+  }[status];
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Résumé unavailable · Joblify</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1.25rem;color:#111}
+h1{font-size:1.4rem}a{color:inherit}</style></head>
+<body><main><h1>We couldn't open this résumé</h1>${body}</main></body></html>`;
+  return new Response(html, {
+    status,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+    },
+  });
 }
 
 const EXT: Record<string, string> = {

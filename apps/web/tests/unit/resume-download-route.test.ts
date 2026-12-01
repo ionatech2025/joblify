@@ -214,6 +214,18 @@ describe('GET /api/v1/resumes/[id]/file', () => {
       );
     });
 
+    it('cannot be made to write markup through the path it links back to', async () => {
+      m.currentUser.mockResolvedValue(seeker);
+      m.limit.mockResolvedValue({ success: false });
+      const res = await GET(
+        new Request('http://t/api/v1/resumes/"><script>alert(1)</script>/file', {
+          headers: { accept: 'text/html' },
+        }),
+        params,
+      );
+      expect(await res.text()).not.toContain('<script');
+    });
+
     it('still answers a fetch caller with JSON', async () => {
       m.currentUser.mockResolvedValue(null);
       const res = await GET(req(), params);
