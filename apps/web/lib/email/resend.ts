@@ -1,9 +1,9 @@
-import { Resend } from 'resend';
+import { Resend, type CreateEmailOptions, type CreateEmailRequestOptions } from 'resend';
 import { db } from '@/lib/db';
 
 let _resend: Resend | null = null;
 
-export function resend(): Resend {
+function resend(): Resend {
   if (_resend) return _resend;
   const key = process.env.RESEND_API_KEY;
   if (!key) throw new Error('RESEND_API_KEY not set');
@@ -12,6 +12,20 @@ export function resend(): Resend {
 }
 
 export const EMAIL_FROM = process.env.EMAIL_FROM ?? 'Joblify <noreply@joblify.example>';
+
+// The SDK reports an API failure in `error` instead of throwing, so a caller
+// that only awaits the send drops a refused email without a trace.
+export async function sendEmail(
+  payload: CreateEmailOptions,
+  options?: CreateEmailRequestOptions,
+): Promise<void> {
+  const { error } = await resend().emails.send(payload, options);
+  // invalid_idempotent_request: the key was already used with a different
+  // payload, so this email already went out.
+  if (error && error.name !== 'invalid_idempotent_request') {
+    throw new Error(`resend: ${error.name}: ${error.message}`);
+  }
+}
 
 // True if the address bounced or filed a complaint. Transactional callers should
 // skip sending to suppressed recipients; bulk senders filter at the query level.

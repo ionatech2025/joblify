@@ -9,7 +9,7 @@ import { db } from '@/lib/db';
 import { applyLimit } from '@/lib/ratelimit';
 import { withAudit } from '@/lib/audit';
 import { tags } from '@/lib/cache';
-import { resend, EMAIL_FROM, isEmailSuppressed } from '@/lib/email/resend';
+import { sendEmail, EMAIL_FROM, isEmailSuppressed } from '@/lib/email/resend';
 import { applicationConfirm } from '@/lib/email/templates';
 import { logger } from '@/lib/observability/logger';
 import * as Sentry from '@sentry/nextjs';
@@ -175,7 +175,7 @@ export async function submitApplication(formData: FormData): Promise<ActionResul
           companyName: job.company.companyProfile?.companyName ?? 'the team',
           applicationUrl: `${process.env.NEXT_PUBLIC_SITE_URL ?? ''}/jobseeker/applications`,
         });
-        await resend().emails.send({ from: EMAIL_FROM, to: user.email, subject, text, html });
+        await sendEmail({ from: EMAIL_FROM, to: user.email, subject, text, html });
       }
     } catch (err) {
       logger.warn({ err }, 'email send failed (non-blocking)');

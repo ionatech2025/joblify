@@ -8,7 +8,8 @@ import { requireRole, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { withAudit } from '@/lib/audit';
 import { tags } from '@/lib/cache';
-import { resend, EMAIL_FROM, isEmailSuppressed } from '@/lib/email/resend';
+import * as Sentry from '@sentry/nextjs';
+import { sendEmail, EMAIL_FROM, isEmailSuppressed } from '@/lib/email/resend';
 import { notSelected, statusChange } from '@/lib/email/templates';
 import { logger } from '@/lib/observability/logger';
 import { clientIp } from '@/lib/security/client-ip';
@@ -170,6 +171,7 @@ export async function updateApplicantStatus(
         await sendStatusEmail(application, status);
       } catch (err) {
         logger.warn({ err, applicationId }, 'status email send failed (non-blocking)');
+        Sentry.captureException(err, { tags: { applicationId } });
       }
     });
   }
@@ -179,6 +181,7 @@ export async function updateApplicantStatus(
 
 async function sendStatusEmail(
   application: {
+    id: string;
     jobSeeker: { email: string; firstName: string | null };
     jobPost: { title: string; company: { companyProfile: { companyName: string } | null } };
   },
@@ -203,13 +206,10 @@ async function sendStatusEmail(
           status: APPLICATION_STATUS_LABEL[status],
           applicationUrl: `${site}/jobseeker/applications`,
         });
-  await resend().emails.send({
-    from: EMAIL_FROM,
-    to: application.jobSeeker.email,
-    subject,
-    text,
-    html,
-  });
+  await sendEmail(
+    { from: EMAIL_FROM, to: application.jobSeeker.email, subject, text, html },
+    { idempotencyKey: `status/${application.id}/${status}` },
+  );
 }
 
 export async function saveApplicantNote(applicationId: string, notes: string): Promise<void> {

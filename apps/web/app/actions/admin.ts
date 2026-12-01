@@ -12,7 +12,8 @@ import { clientIp } from '@/lib/security/client-ip';
 import { reindexJob } from '@/lib/search/index-job';
 import { after } from 'next/server';
 import { type ActionResult, fail, succeed } from '@/lib/action-result';
-import { resend, EMAIL_FROM, isEmailSuppressed } from '@/lib/email/resend';
+import * as Sentry from '@sentry/nextjs';
+import { sendEmail, EMAIL_FROM, isEmailSuppressed } from '@/lib/email/resend';
 import { companyVerificationEmail, type CompanyDecision } from '@/lib/email/company-emails';
 import { closeOpenApplications } from '@/lib/applications/close-open';
 
@@ -228,12 +229,13 @@ export async function verifyCompany(
         companyName: profile.companyName,
         url: `${site}${decision.status === 'VERIFIED' ? '/company/jobs/new' : '/employer-setup'}`,
       });
-      await resend().emails.send({ from: EMAIL_FROM, to: profile.user.email, subject, text, html });
+      await sendEmail({ from: EMAIL_FROM, to: profile.user.email, subject, text, html });
     } catch (err) {
       logger.warn(
         { err, companyProfileId: profile.id },
         'verification email failed (non-blocking)',
       );
+      Sentry.captureException(err, { tags: { companyProfileId: profile.id } });
     }
   });
 
