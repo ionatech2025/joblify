@@ -57,8 +57,11 @@ export function unwrap<T>(result: ActionResult<T>): T {
   return result.data;
 }
 
+/** A fault, for a form: what the person typed is still on screen. */
 export const SERVER_FAULT =
   'Something went wrong on our side. What you entered is still here, so try again in a moment.';
+/** A fault, for a button with nothing typed to keep. */
+export const SERVER_FAULT_SHORT = 'Something went wrong on our side. Try again in a moment.';
 export const CONNECTION_LOST = "We couldn't reach Joblify. Check your connection and try again.";
 
 /**

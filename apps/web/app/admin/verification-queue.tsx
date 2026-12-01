@@ -7,7 +7,7 @@ import { Button } from '@/app/components/ui/button';
 import { EmptyState } from '@/app/components/ui/empty-state';
 import { ListView, type ListColumn } from '@/app/components/console/list-view';
 import { toast } from '@/lib/stores/ui';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 import { TimeStamp } from '@/app/components/ui/timestamp';
 import { companySizeLabel, industryLabel } from '@/lib/ui/status';
 import type { CompanyDecision } from '@/lib/email/company-emails';
@@ -61,8 +61,8 @@ export function VerificationQueue({
           toast.success(`${name} rejected`, 'They have been emailed the reason.');
         }
       } catch (err) {
+        const message = errorMessage(err, SERVER_FAULT_SHORT);
         setRows(prev);
-        const message = err instanceof Error ? err.message : 'Action failed.';
         setError(message);
         toast.error(`Couldn't update ${name}`, message);
       }

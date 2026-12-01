@@ -5,7 +5,7 @@ import { Star } from 'lucide-react';
 import { toggleSavedJob } from '@/app/actions/saved-jobs';
 import { toast } from '@/lib/stores/ui';
 import { cn } from '@/lib/cn';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 
 export function SaveButton({ jobId, initialSaved }: { jobId: string; initialSaved: boolean }) {
   const [saved, setSaved] = useState(initialSaved);
@@ -20,13 +20,11 @@ export function SaveButton({ jobId, initialSaved }: { jobId: string; initialSave
         const r = unwrap(await toggleSavedJob(jobId));
         setSaved(r.saved);
         toast.success(r.saved ? 'Job saved' : 'Removed from saved jobs');
-      } catch {
+      } catch (err) {
+        const message = errorMessage(err, SERVER_FAULT_SHORT);
         // The optimistic star used to just flip back with no explanation.
         setSaved(!next);
-        toast.error(
-          next ? "Couldn't save this job" : "Couldn't remove this job",
-          'Check your connection and try again.',
-        );
+        toast.error(next ? "Couldn't save this job" : "Couldn't remove this job", message);
       }
     });
   }

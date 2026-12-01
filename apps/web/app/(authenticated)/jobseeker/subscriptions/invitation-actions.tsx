@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { respondToInvitation } from '@/app/actions/invitations';
 import { Button } from '@/app/components/ui/button';
 import { toast } from '@/lib/stores/ui';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 
 export function InvitationActions({ invitationId }: { invitationId: string }) {
   const router = useRouter();
@@ -18,7 +18,7 @@ export function InvitationActions({ invitationId }: { invitationId: string }) {
         toast.success(response === 'ACCEPT' ? 'Invitation accepted' : 'Invitation declined');
         router.refresh();
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Something went wrong.';
+        const message = errorMessage(err, SERVER_FAULT_SHORT);
         toast.error("Couldn't respond to the invitation", message);
       }
     });

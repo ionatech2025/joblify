@@ -16,7 +16,7 @@ import {
   matchTone,
 } from '@/lib/ui/status';
 import { toast } from '@/lib/stores/ui';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 import { cn } from '@/lib/cn';
 import { TimeStamp } from '@/app/components/ui/timestamp';
 
@@ -100,8 +100,8 @@ export function ApplicantsBoard({
           'The applicant has been notified.',
         );
       } catch (err) {
+        const message = errorMessage(err, SERVER_FAULT_SHORT);
         focusAfterMove.current = id;
-        const message = err instanceof Error ? err.message : 'Status change failed.';
         toast.error("Couldn't change the status", message);
       }
     });
@@ -220,9 +220,9 @@ function ApplicantCard({
         await saveApplicantNote(row.id, notes);
         setNoteState('saved');
       } catch (err) {
+        const message = errorMessage(err);
         setSavedNotes(previous);
         setNoteState('idle');
-        const message = err instanceof Error ? err.message : 'Note failed to save.';
         toast.error("Couldn't save note", message);
       }
     });

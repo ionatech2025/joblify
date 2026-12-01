@@ -77,7 +77,7 @@ export function EmployerSetupForm() {
         router.push('/company/jobs');
         router.refresh();
       } catch (err) {
-        const message = errorMessage(err, 'Something went wrong saving your company. Try again.');
+        const message = errorMessage(err);
         setError(message);
         toast.error("Couldn't create your company", message);
       }

@@ -8,6 +8,7 @@ import { Button, buttonClasses } from '@/app/components/ui/button';
 import { EmptyState } from '@/app/components/ui/empty-state';
 import { ListView, type ListColumn } from '@/app/components/console/list-view';
 import { toast } from '@/lib/stores/ui';
+import { errorMessage, SERVER_FAULT_SHORT } from '@/lib/action-result';
 import { moveFocusFromRowAction } from '../move-focus';
 
 type Row = { id: string; label: string; query: string };
@@ -30,10 +31,11 @@ export function SavedSearchList({
       try {
         await deleteSavedSearch(id);
         toast.success('Saved search deleted', label);
-      } catch {
+      } catch (err) {
+        const message = errorMessage(err, SERVER_FAULT_SHORT);
         // Used to roll back silently — the row simply reappeared with no reason.
         setRows(prev);
-        toast.error("Couldn't delete that search", 'Try again in a moment.');
+        toast.error("Couldn't delete that search", message);
       }
     });
   }

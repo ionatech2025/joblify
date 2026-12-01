@@ -422,7 +422,8 @@ describe('EmployerSetupForm', () => {
     );
     await user.click(screen.getByRole('button', { name: /create company/i }));
     const alert = await screen.findByRole('alert', {}, { timeout: 10_000 });
-    expect(alert.textContent).toBe('Something went wrong saving your company. Try again.');
+    expect(alert.textContent).not.toContain('Server Components');
+    expect(alert.textContent).toMatch(/still here, so try again/);
   }, 30_000);
 
   it("shows the server's own reason when creating fails", async () => {
@@ -507,7 +508,8 @@ describe('CompanySettingsForm verification states', () => {
     await user.type(screen.getByRole('textbox', { name: 'Contact person' }), 'Grace');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     const alert = await screen.findByRole('alert', {}, { timeout: 10_000 });
-    expect(alert.textContent).toBe('Something went wrong saving your company. Try again.');
+    expect(alert.textContent).not.toContain('Server Components');
+    expect(alert.textContent).toMatch(/still here, so try again/);
   }, 30_000);
 });
 

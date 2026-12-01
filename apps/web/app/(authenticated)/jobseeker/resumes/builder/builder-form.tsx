@@ -15,7 +15,7 @@ import { useHydrated } from '@/lib/use-hydrated';
 import { savedValuesVersion, useFormDraft } from '@/lib/use-form-draft';
 import { useWorkHistoryDraftStore } from '@/lib/stores/work-history-draft';
 import { toast } from '@/lib/stores/ui';
-import { errorMessage, unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 import { endsBeforeStart } from '@/lib/resume/date-order';
 import { moveFocusFromRowAction } from '../../move-focus';
 
@@ -109,10 +109,7 @@ export function ResumeBuilderForm({ initialEntries }: { initialEntries: FormValu
         setResumeUrl(`/api/v1/resumes/${resume.id}/file`);
         toast.success('Resume generated', 'Your PDF is ready.');
       } catch (err) {
-        const message = errorMessage(
-          err,
-          'Something went wrong on our side. Try again in a moment.',
-        );
+        const message = errorMessage(err, SERVER_FAULT_SHORT);
         setError(message);
         toast.error("Couldn't generate resume", message);
       }

@@ -19,6 +19,7 @@ import {
   CLOSED_APPLICATION_STATUSES,
 } from '@/lib/ui/status';
 import { toast } from '@/lib/stores/ui';
+import { errorMessage, SERVER_FAULT_SHORT } from '@/lib/action-result';
 import { TimeStamp } from '@/app/components/ui/timestamp';
 import { moveFocusFromRowAction } from '../move-focus';
 
@@ -63,11 +64,7 @@ export function ApplicationsList({
     moveFocusFromRowAction(button, button.closest('tr')?.querySelector('a'));
     withdraw.mutate(a, {
       onSuccess: () => toast.success('Application withdrawn'),
-      onError: (err) =>
-        toast.error(
-          "Couldn't withdraw",
-          err instanceof Error ? err.message : 'Something went wrong.',
-        ),
+      onError: (err) => toast.error("Couldn't withdraw", errorMessage(err, SERVER_FAULT_SHORT)),
     });
   }
 

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { addChatParticipant } from '@/app/actions/chat';
 import { Button } from '@/app/components/ui/button';
 import { toast } from '@/lib/stores/ui';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 
 export function AddParticipantButton({
   chatAreaId,
@@ -26,7 +26,7 @@ export function AddParticipantButton({
         // seeker from one to the other.
         router.refresh();
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Something went wrong.';
+        const message = errorMessage(err, SERVER_FAULT_SHORT);
         toast.error("Couldn't add participant", message);
       }
     });

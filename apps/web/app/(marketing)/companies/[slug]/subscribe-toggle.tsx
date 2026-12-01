@@ -6,7 +6,7 @@ import type { ProfileType } from '@prisma/client';
 import { subscribeToCompany, unsubscribeFromCompany } from '@/app/actions/subscriptions';
 import { Button } from '@/app/components/ui/button';
 import { toast } from '@/lib/stores/ui';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 
 export function SubscribeToggle({
   companyUserId,
@@ -40,8 +40,8 @@ export function SubscribeToggle({
           toast.success('Unsubscribed');
         }
       } catch (err) {
+        const message = errorMessage(err, SERVER_FAULT_SHORT);
         setSubscribed(!next);
-        const message = err instanceof Error ? err.message : 'Something went wrong.';
         toast.error(next ? "Couldn't subscribe" : "Couldn't unsubscribe", message);
       }
     });

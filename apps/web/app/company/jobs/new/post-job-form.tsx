@@ -13,7 +13,7 @@ import { usePostJobDraftStore } from '@/lib/stores/post-job-draft';
 import { useFormDraft } from '@/lib/use-form-draft';
 import { useHydrated } from '@/lib/use-hydrated';
 import { toast } from '@/lib/stores/ui';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, unwrap } from '@/lib/action-result';
 
 const initialValues: Partial<PostJobFormValues> = {
   industry: 'TECHNOLOGY',
@@ -79,7 +79,7 @@ export function PostJobForm() {
         toast.success(values.publish ? 'Job posted' : 'Draft saved');
         router.push(`/company/jobs/${id}/edit?just_posted=1`);
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to post job.';
+        const message = errorMessage(err);
         setError(message);
         toast.error("Couldn't post job", message);
       }

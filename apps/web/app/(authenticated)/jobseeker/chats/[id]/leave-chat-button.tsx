@@ -1,10 +1,9 @@
 'use client';
 
 import { useTransition } from 'react';
-import { unstable_rethrow } from 'next/navigation';
 import { leaveChat } from '@/app/actions/chat';
 import { Button } from '@/app/components/ui/button';
-import { errorMessage } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT_SHORT } from '@/lib/action-result';
 import { toast } from '@/lib/stores/ui';
 
 export function LeaveChatButton({ chatAreaId, title }: { chatAreaId: string; title: string }) {
@@ -18,9 +17,8 @@ export function LeaveChatButton({ chatAreaId, title }: { chatAreaId: string; tit
       try {
         await leaveChat(chatAreaId);
       } catch (err) {
-        // The action ends by redirecting to the chats list.
-        unstable_rethrow(err);
-        toast.error("Couldn't leave the chat", errorMessage(err, 'Try again.'));
+        // The action ends by redirecting to the chats list, which errorMessage() rethrows.
+        toast.error("Couldn't leave the chat", errorMessage(err, SERVER_FAULT_SHORT));
       }
     });
   }

@@ -10,7 +10,7 @@ import { Checkbox } from '@/app/components/ui/form';
 import { EmptyState } from '@/app/components/ui/empty-state';
 import { ListView, type ListColumn } from '@/app/components/console/list-view';
 import { TimeStamp } from '@/app/components/ui/timestamp';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 import { toast } from '@/lib/stores/ui';
 import { focusAfterRemoving, ReasonForm, useFocusAfterRender } from './decision';
 
@@ -69,11 +69,9 @@ export function JobReportsQueue({
               : 'Job removed',
         );
       } catch (err) {
+        const message = errorMessage(err, SERVER_FAULT_SHORT);
         setRows(prev);
-        toast.error(
-          "Couldn't resolve that report",
-          err instanceof Error ? err.message : 'Try again.',
-        );
+        toast.error("Couldn't resolve that report", message);
       }
     });
   }

@@ -8,7 +8,7 @@ import { Button } from '@/app/components/ui/button';
 import { EmptyState } from '@/app/components/ui/empty-state';
 import { ListView, type ListColumn } from '@/app/components/console/list-view';
 import { TimeStamp } from '@/app/components/ui/timestamp';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, unwrap } from '@/lib/action-result';
 import { toast } from '@/lib/stores/ui';
 import { focusAfterRemoving, ReasonForm, useFocusAfterRender } from './decision';
 
@@ -50,8 +50,8 @@ export function VerifiedCompanies({
           'Its jobs were taken down and their applicants warned.',
         );
       } catch (err) {
+        const message = errorMessage(err);
         setRows(prev);
-        const message = err instanceof Error ? err.message : 'Action failed.';
         setError(message);
         toast.error(`Couldn't revoke ${company.companyName}`, message);
       }

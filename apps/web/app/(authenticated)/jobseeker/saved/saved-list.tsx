@@ -9,7 +9,7 @@ import { Button, buttonClasses } from '@/app/components/ui/button';
 import { EmptyState } from '@/app/components/ui/empty-state';
 import { ListView, type ListColumn } from '@/app/components/console/list-view';
 import { toast } from '@/lib/stores/ui';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 import { moveFocusFromRowAction } from '../move-focus';
 
 export type SavedRow = {
@@ -39,11 +39,12 @@ export function SavedList({
       try {
         unwrap(await toggleSavedJob(jobId));
         toast.success('Removed from saved jobs', title);
-      } catch {
+      } catch (err) {
+        const message = errorMessage(err, SERVER_FAULT_SHORT);
         // The row reappears; the toast explains why, which the previous inline
         // error line above the list did not reliably do once it scrolled away.
         setJobs(prev);
-        toast.error("Couldn't remove that job", 'Try again in a moment.');
+        toast.error("Couldn't remove that job", message);
       }
     });
   }
