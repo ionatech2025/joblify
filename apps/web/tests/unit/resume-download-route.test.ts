@@ -160,4 +160,64 @@ describe('GET /api/v1/resumes/[id]/file', () => {
     expect(res.headers.get('set-cookie')).toBeNull();
     expect(res.headers.get('content-disposition')).not.toMatch(/[\r\n]/);
   });
+
+  // The links to this route are plain navigations, so a failure replaced the
+  // page (or opened a tab) showing {"error":"not found"}.
+  describe('a failure opened as a page', () => {
+    const navigation = () =>
+      new Request(`http://t/api/v1/resumes/${RID}/file`, {
+        headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' },
+      });
+    const seeker = { id: 'owner', userType: 'JOB_SEEKER' };
+
+    it.each([
+      ['a lapsed session', 401, () => m.currentUser.mockResolvedValue(null), /session has ended/i],
+      [
+        'a résumé it may not read',
+        404,
+        () => m.currentUser.mockResolvedValue({ id: 'seeker-2', userType: 'JOB_SEEKER' }),
+        /no longer available/i,
+      ],
+      [
+        'the rate limit',
+        429,
+        () => {
+          m.currentUser.mockResolvedValue(seeker);
+          m.limit.mockResolvedValue({ success: false });
+        },
+        /wait a few minutes/i,
+      ],
+      [
+        'a store that cannot be read',
+        502,
+        () => {
+          m.currentUser.mockResolvedValue(seeker);
+          m.openBlobStream.mockRejectedValue(new Error('blob down'));
+        },
+        /try again/i,
+      ],
+    ])('explains %s in a page, not JSON', async (_label, status, arrange, says) => {
+      arrange();
+      const res = await GET(navigation(), params);
+      expect(res.status).toBe(status);
+      expect(res.headers.get('content-type')).toMatch(/^text\/html/);
+      const html = await res.text();
+      expect(html).toMatch(says);
+      expect(html).not.toContain('{"error"');
+    });
+
+    it('links a lapsed session to sign-in and back to the file', async () => {
+      m.currentUser.mockResolvedValue(null);
+      const html = await (await GET(navigation(), params)).text();
+      expect(html).toContain(
+        `href="/sign-in?redirect_url=${encodeURIComponent(`/api/v1/resumes/${RID}/file`)}"`,
+      );
+    });
+
+    it('still answers a fetch caller with JSON', async () => {
+      m.currentUser.mockResolvedValue(null);
+      const res = await GET(req(), params);
+      expect(await res.json()).toEqual({ error: 'unauthenticated' });
+    });
+  });
 });
