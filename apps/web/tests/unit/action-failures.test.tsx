@@ -16,6 +16,7 @@ import { Component, type ReactElement, type ReactNode } from 'react';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import type * as Navigation from 'next/navigation';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from '@/app/components/ui/toaster';
 import { useUiStore } from '@/lib/stores/ui';
 import { ReportJob } from '@/app/(marketing)/jobs/[slug]/report-job';
@@ -27,6 +28,7 @@ import { SavedSearchList } from '@/app/(authenticated)/jobseeker/saved/saved-sea
 import { InvitationActions } from '@/app/(authenticated)/jobseeker/subscriptions/invitation-actions';
 import { UnsubscribeButton } from '@/app/(authenticated)/jobseeker/subscriptions/unsubscribe-button';
 import { ResumeManager } from '@/app/(authenticated)/jobseeker/resumes/resume-manager';
+import { ApplicationsList } from '@/app/(authenticated)/jobseeker/applications/applications-list';
 import { ChatAreaButton } from '@/app/company/chats/chat-area-button';
 import { AddParticipantButton } from '@/app/company/chats/[id]/add-participant-button';
 import { InviteButtons } from '@/app/company/jobseekers/invite-buttons';
@@ -49,6 +51,7 @@ const m = vi.hoisted(() => ({
   respondToInvitation: vi.fn(),
   inviteJobseeker: vi.fn(),
   deleteResume: vi.fn(),
+  withdrawApplication: vi.fn(),
   openVirtualInternChatArea: vi.fn(),
   addChatParticipant: vi.fn(),
   shareJobWithJobseeker: vi.fn(),
@@ -80,6 +83,7 @@ vi.mock('@/app/actions/uploads', () => ({
   registerResume: vi.fn(),
   uploadResumeDirect: vi.fn(),
 }));
+vi.mock('@/app/actions/apply', () => ({ withdrawApplication: m.withdrawApplication }));
 vi.mock('@/app/actions/chat', () => ({
   openVirtualInternChatArea: m.openVirtualInternChatArea,
   openJobChatArea: vi.fn(),
@@ -104,6 +108,7 @@ vi.mock('@/app/actions/admin', () => ({
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof Navigation>()),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 const REDACTED_PARAGRAPH =
@@ -271,6 +276,33 @@ const cases: Case[] = [
       />
     ),
     run: click('Delete cv.pdf'),
+  },
+  {
+    name: 'withdraw an application',
+    action: m.withdrawApplication,
+    returns: true,
+    noBoundary: true,
+    ui: () => (
+      <QueryClientProvider client={new QueryClient()}>
+        <ApplicationsList
+          userId="u1"
+          total={1}
+          initialData={[
+            {
+              id: 'app_1',
+              jobPostId: 'job_1',
+              slug: 'backend',
+              jobTitle: 'Backend Engineer',
+              companyName: 'Acme',
+              status: 'SUBMITTED',
+              appliedAt: '2026-11-01T00:00:00.000Z',
+              matchScore: null,
+            },
+          ]}
+        />
+      </QueryClientProvider>
+    ),
+    run: click('Withdraw'),
   },
   {
     name: 'create a chat area',
