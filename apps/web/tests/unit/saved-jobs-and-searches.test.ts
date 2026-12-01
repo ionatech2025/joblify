@@ -123,6 +123,12 @@ describe('saveSearch and deleteSavedSearch', () => {
     expect(m.savedSearchCreate).not.toHaveBeenCalled();
   });
 
+  it('refuses a salary bound the search itself would refuse, and says why', async () => {
+    const res = await saveSearch({ query: 'q=engineer&salaryMin=3000000000' });
+    expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/2,000,000,000 or less/) });
+    expect(m.savedSearchCreate).not.toHaveBeenCalled();
+  });
+
   it('enforces the 20 saved-search cap per user', async () => {
     m.savedSearchCount.mockResolvedValue(20);
     const res = await saveSearch({ query: 'q=engineer' });
