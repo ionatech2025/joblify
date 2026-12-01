@@ -5,6 +5,7 @@ import {
   CalendarCheck,
   Mail,
   MailCheck,
+  MessageSquareText,
   MessagesSquare,
   Send,
   Share2,
@@ -27,6 +28,8 @@ const applications: Destination = () => '/jobseeker/applications';
 const applicants: Destination = (p) => under('/company/applicants/', p.jobId);
 const jobPage: Destination = (p) => under('/jobs/', p.jobSlug);
 const subscribers: Destination = () => '/company/jobseekers?filter=subscribed';
+const chat: Destination = (p) => under('/jobseeker/chats/', p.chatAreaId);
+const companyChat: Destination = (p) => under('/company/chats/', p.chatAreaId);
 
 /**
  * The destinations follow the payloads the writers in app/actions actually
@@ -65,10 +68,12 @@ export const NOTIFICATION_KIND: Record<
   CHAT_AREA_ADDED: {
     label: 'Added to a chat',
     icon: MessagesSquare,
-    opens: {
-      JOB_SEEKER: (p) => under('/jobseeker/chats/', p.chatAreaId),
-      COMPANY: (p) => under('/company/chats/', p.chatAreaId),
-    },
+    opens: { JOB_SEEKER: chat, COMPANY: companyChat },
+  },
+  CHAT_MESSAGE: {
+    label: 'New chat message',
+    icon: MessageSquareText,
+    opens: { JOB_SEEKER: chat, COMPANY: companyChat },
   },
   NEW_SUBSCRIBER: { label: 'New subscriber', icon: Users, opens: { COMPANY: subscribers } },
   INVITATION_RESPONDED: {

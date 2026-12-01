@@ -317,7 +317,10 @@ export async function sendChatMessage(
       chatArea: {
         select: {
           companyId: true,
-          company: { select: { companyProfile: { select: { verificationStatus: true } } } },
+          title: true,
+          company: {
+            select: { companyProfile: { select: { verificationStatus: true, companyName: true } } },
+          },
           jobPost: { select: { deletedAt: true } },
         },
       },
@@ -364,6 +367,33 @@ export async function sendChatMessage(
     // Bump so chat lists sort by latest activity.
     db.chatArea.update({ where: { id: chatAreaId }, data: { updatedAt: new Date() } }),
   ]);
+
+  // The company posts interview details and next steps, so everyone else in
+  // the room is told. A busy room bumps each person's one unread row for this
+  // chat (notifications_unread_chat_message_unique) instead of adding rows.
+  // Outside the message's transaction: a failure here must not make the sender
+  // retry a message that was already posted.
+  if (user.id === membership.chatArea.companyId) {
+    const companyName = membership.chatArea.company.companyProfile?.companyName ?? 'The employer';
+    const payload = JSON.stringify({
+      chatAreaId,
+      message: `${companyName} posted in “${membership.chatArea.title}”.`,
+    });
+    try {
+      const notified = await db.$queryRaw<{ userId: string }[]>`
+        INSERT INTO "notifications" ("userId", "kind", "payload")
+        SELECT p."userId", 'CHAT_MESSAGE'::"NotificationKind", ${payload}::jsonb
+          FROM "chat_participants" p
+         WHERE p."chatAreaId" = ${chatAreaId}::uuid AND p."userId" <> ${user.id}::uuid
+        ON CONFLICT ("userId", ("payload" ->> 'chatAreaId'))
+          WHERE "kind" = 'CHAT_MESSAGE' AND "readAt" IS NULL
+        DO UPDATE SET "payload" = EXCLUDED."payload", "createdAt" = CURRENT_TIMESTAMP
+        RETURNING "userId"`;
+      for (const { userId } of notified) updateTag(tags.notifications(userId));
+    } catch (err) {
+      logger.warn({ err, chatAreaId }, 'chat message notification failed (non-blocking)');
+    }
+  }
 
   // Metadata only — message content is sensitive and high-volume, same
   // reasoning as the audit-trail exemption noted above.

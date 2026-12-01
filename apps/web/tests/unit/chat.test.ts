@@ -71,6 +71,7 @@ vi.mock('@/lib/db', () => ({
     companySubscription: { findUnique: m.subFindUnique },
     chatParticipant: { findUnique: m.partFindUnique },
     chatMessage: { create: m.msgCreate },
+    $queryRaw: m.queryRaw,
     $transaction: m.transaction,
   },
 }));
@@ -454,7 +455,7 @@ describe('sendChatMessage', () => {
   it('tells everyone else in the room when the company posts', async () => {
     m.requireUser.mockResolvedValue({ id: 'company1' });
     m.partFindUnique.mockResolvedValue(seat());
-    m.transaction.mockResolvedValue([{}, {}, [{ userId: 'seeker1' }, { userId: 'seeker2' }]]);
+    m.queryRaw.mockResolvedValue([{ userId: 'seeker1' }, { userId: 'seeker2' }]);
     const fd = new FormData();
     fd.set('body', 'Interview on Friday at 10:00.');
     await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({ ok: true });

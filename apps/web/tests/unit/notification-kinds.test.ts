@@ -37,6 +37,9 @@ const cases: [NotificationKind, NotificationAudience, Record<string, unknown>, s
   ['CHAT_AREA_ADDED', 'JOB_SEEKER', { chatAreaId: 'c1' }, '/jobseeker/chats/c1'],
   ['CHAT_AREA_ADDED', 'COMPANY', { chatAreaId: 'c1' }, '/company/chats/c1'],
   ['CHAT_AREA_ADDED', 'JOB_SEEKER', { chatAreaId: { id: 'c1' } }, null],
+  ['CHAT_MESSAGE', 'JOB_SEEKER', { chatAreaId: 'c1' }, '/jobseeker/chats/c1'],
+  ['CHAT_MESSAGE', 'COMPANY', { chatAreaId: 'c1' }, '/company/chats/c1'],
+  ['CHAT_MESSAGE', 'JOB_SEEKER', {}, null],
   ['ACCOUNT_UPDATE', 'COMPANY', { verificationStatus: 'REJECTED' }, null],
   ['ACCOUNT_UPDATE', 'JOB_SEEKER', {}, null],
 ];
