@@ -206,16 +206,18 @@ Never trust the URL. See `app/actions/update-applicant-status.ts` for the canoni
 
 Two kinds:
 
-- **Transactional** (apply confirm, status change, password reset): inline `await resend().emails.send(...)`. Best-effort — wrap in `.catch` so the user-facing path never fails because of email.
+- **Transactional** (apply confirm, status change, company verification): `await sendEmail(...)` from `lib/email/resend.ts`, inside `after()`. Best-effort: the catch logs the failure and reports it to Sentry, so the user-facing path never fails because of email. A status email carries the idempotency key `status/<applicationId>/<status>`, so a retried send of the same move reaches the candidate once.
 - **Bulk** (daily digest): batched in a workflow. One send per user per UTC day: the Resend idempotency key `digest/<userId>/<date>` drops a repeat when a crashed run is re-run before its watermark was stamped. If the re-run builds a different job list, Resend answers `invalid_idempotent_request` (409), which the digest counts as sent. Digest sends are spaced 200 ms apart (5 a second), half of Resend's default limit of 10 requests a second per team, which the transactional mail shares; the SDK does not retry a 429.
 
-The Resend SDK does not throw on an API failure; it resolves with `{ data: null, error }`. Check `error` wherever a failed send must change what happens next.
+The Resend SDK does not throw on an API failure; it resolves with `{ data: null, error }`. `sendEmail` is the only way to send: it throws on `error`, except `invalid_idempotent_request` (the key was already used, so the email already went out). The raw client is not exported.
 
 A status change always creates the in-app notification, but it emails only for a forward move into shortlisted, interview, offer or hired, for a rejection, and for any move away from an offer, a hire or a rejection, so the candidate's last email never states an outcome that was taken back (`emailsCandidate` in `lib/applications/transitions.ts`). VIEWED and other backward corrections stay in-app. A rejection uses the `notSelected` template, not the generic status line.
 
 Templates live in `lib/email/templates.ts` as functions returning `{ subject, text, html }`. Plain HTML + text for V1; upgrade to React Email components if the digest gets richer.
 
-Hard bounces + complaints are suppressed: the Resend webhook sets `User.emailSuppressedAt`, the daily digest filters those rows out at the query level, and `isEmailSuppressed()` (from `lib/email/resend.ts`) guards transactional sends.
+A hard bounce suppresses the address: the Resend webhook sets `User.emailSuppressedAt`, the daily digest filters those rows out at the query level, and `isEmailSuppressed()` (from `lib/email/resend.ts`) guards transactional sends. The Clerk webhook clears the suppression when the primary email changes, and `/jobseeker/applications` tells a suppressed candidate that interview, offer and status emails are paused and how to change the address. A spam complaint does not suppress the address: it switches `digestOptIn` off, like the one-click unsubscribe, and writes a `CONSENT_UPDATED` audit row with `via: 'spam-complaint'`.
+
+Chat messages notify in-app only. When the company posts, every other participant gets a `CHAT_MESSAGE` notification that opens the chat, at most one unread row per person per chat area (partial unique index `notifications_unread_chat_message_unique`; `sendChatMessage` bumps the row with `INSERT ... ON CONFLICT`). The write runs after the message is stored and a failure is logged, so a sender never retries a posted message. Company followers get no notification when a role is published.
 
 ## File uploads
 

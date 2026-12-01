@@ -38,7 +38,9 @@ curl -H "Authorization: Bearer ${CRON_SECRET}" "${URL}/api/v1/cron/<name>"
 
 **Apply flow rejecting requests.** Likely BotID confidence dropped or apply rate limit hit. Check Vercel BotID logs + Upstash key `joblify:apply:*` counter for the user.
 
-**Mass email failures.** Resend dashboard → suppression list. New domain reputation issue: pause `digest-email` cron until investigated. Don't disable transactional (apply confirmation + status change) — those are non-replayable.
+**Mass email failures.** Resend dashboard → suppression list. New domain reputation issue: pause `digest-email` cron until investigated. Don't disable transactional (apply confirmation + status change) — those are non-replayable. A refused transactional send logs `status email send failed`, `email send failed` (apply confirmation) or `verification email failed`, each with a Sentry event carrying the Resend error name.
+
+**A candidate says they get no emails.** Look up their `users` row. `emailSuppressedAt` set with reason `BOUNCED` means mail to that address bounced: they change the address under Manage account (Clerk), and the Clerk webhook clears the suppression. Their applications page already says so. A complaint switches only the digest off (`digestOptIn = false`); transactional mail still goes out.
 
 **Sentry new P0 in production.** Use Vercel Rolling Releases to roll back to the previous deployment (one click). Then debug in a preview.
 

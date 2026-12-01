@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-02 — Email and notification reliability
+
+- **Refused emails are seen:** the status-change, apply-confirmation and company-verification
+  emails go through one `sendEmail` helper that throws when Resend answers with an error, so a
+  refused offer or interview email is logged and reported to Sentry instead of vanishing. Status
+  emails carry the idempotency key `status/<applicationId>/<status>`.
+- **One bounce is not forever:** changing the primary email clears the bounce suppression, so the
+  candidate gets interview, offer and status emails again. `/jobseeker/applications` says when
+  email to their address bounced and that changing it under Manage account starts email again.
+- **A spam click stops only the digest:** a complaint switches the daily digest off, like the
+  one-click unsubscribe, and is audited; transactional emails keep arriving. A migration moves
+  addresses suppressed for a complaint onto the new rule.
+- **One-click unsubscribe always works:** the RFC 8058 POST is no longer limited per IP, so mail
+  providers sending many unsubscribes from shared addresses no longer get a 429 (shown as raw JSON
+  to someone confirming on the page). The signed token remains the guard.
+- **Chat messages notify:** when the company posts in a chat, everyone else in it gets a "New chat
+  message" notification that opens the chat, at most one unread per chat so a busy room cannot
+  flood the list. Candidate messages notify nobody.
+- **Saved searches:** a salary bound above 2,000,000,000 (which the search refuses) can no longer be
+  saved, and the digest ignores one saved earlier instead of failing that person's digest.
+- **Copy says what happens:** the company page no longer promises followers a notification when a
+  role is published, the digest setting says someone with no saved search gets the newest roles,
+  and the saved-searches page says matches are emailed only while the digest is on.
+
 ## 2026-11-29 — Application lifecycle
 
 - **No lost offers:** withdrawing sends the status on the candidate's screen and is refused with

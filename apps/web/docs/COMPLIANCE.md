@@ -25,7 +25,8 @@ the part that is easy to miss for a job platform. This document describes what t
 `User.digestOptIn` (default `false`) is the only thing that makes a user eligible for the digest
 (`workflows/digest-email.workflow.ts`). It is set only by the toggle on `/jobseeker/notifications`
 (`app/actions/email-preferences.ts`) and cleared by the one-click unsubscribe
-(`app/api/v1/email/unsubscribe`). Answering the cookie banner — including "Necessary only" — does
+(`app/api/v1/email/unsubscribe`) or a spam complaint reported by Resend
+(`app/api/v1/webhooks/resend`). Answering the cookie banner — including "Necessary only" — does
 **not** imply it (it used to: the digest selected `consentJson IS NOT NULL`).
 
 Every digest carries a signed unsubscribe link in the body and RFC 8058
@@ -35,9 +36,12 @@ Every digest carries a signed unsubscribe link in the body and RFC 8058
 `AuditEvent` (`CONSENT_UPDATED`) with timestamp and channel, so consent can be demonstrated
 (Art. 7(1)). `EMAIL_POSTAL_ADDRESS` is appended for CAN-SPAM.
 
-Transactional mail (application confirmation, status change) is not marketing and has no
-unsubscribe, but it **does** honour bounce/complaint suppression
-(`isEmailSuppressed`, applied in `apply.ts` and `update-applicant-status.ts`).
+Transactional mail (application confirmation, status change, company verification) is not
+marketing and has no unsubscribe, but it **does** honour bounce suppression (`isEmailSuppressed`,
+applied in `apply.ts`, `update-applicant-status.ts` and `admin.ts`). A spam complaint withdraws
+digest consent only; it does not stop the interview, offer and status emails a candidate is waiting
+for. Suppression belongs to the address: the Clerk webhook clears it when the person changes their
+primary email, and the applications page tells a suppressed candidate how.
 
 ## Subject rights
 

@@ -154,6 +154,11 @@ CREATE INDEX IF NOT EXISTS job_posts_geo_gist
 
 Drop these into a Prisma migration (`prisma/migrations/<ts>_search_indexes/migration.sql`) once the schema is stable.
 
+Partial unique indexes are raw SQL too, because the Prisma schema cannot express them. One of them,
+`notifications_unread_chat_message_unique` on `notifications ("userId", payload->>'chatAreaId') WHERE
+kind = 'CHAT_MESSAGE' AND "readAt" IS NULL`, keeps one unread chat-message notification per person
+per chat area; `sendChatMessage` writes against it with `INSERT ... ON CONFLICT`.
+
 ## Raw SQL escape hatches
 
 Prisma's `Unsupported()` types can't be set via the client; use tagged-template raw SQL:
@@ -280,3 +285,14 @@ Migration `20261114120000_company_verification_review`. Expand-only: both column
 | `company_profiles.reviewedAt`      | When an admin last decided. Kept through a resubmission.                                                                                                                                                                                                                                                                                                         |
 
 `verifyCompany` writes only `WHERE verificationStatus = 'PENDING'` and the `updatedAt` the admin's queue showed. Prisma bumps `@updatedAt` on every write, so a stale admin tab cannot flip a decided company or approve details edited, or rejected and resubmitted, after it loaded. A revocation writes only `WHERE verificationStatus = 'VERIFIED'` (plus the loaded `updatedAt` from the admin list), audited as `COMPANY_VERIFICATION_REVOKED` (migration `20261129120000_audit_action_company_verification_revoked`).
+
+## Email and chat notification migrations (2026-12-02)
+
+- `20261202120000_complaint_switches_digest_off`: data only. A spam complaint now switches the
+  digest off instead of suppressing the address, so rows suppressed with reason `COMPLAINED` get
+  `digestOptIn = false` and their suppression cleared. Re-running it matches no rows.
+- `20261202120100_notification_kind_chat_message`: `NotificationKind += CHAT_MESSAGE`, one value per
+  migration.
+- `20261202120200_notifications_unread_chat_message_unique`: the partial unique index described
+  under Indexes. It names the new enum value, so it cannot share the previous migration's
+  transaction.

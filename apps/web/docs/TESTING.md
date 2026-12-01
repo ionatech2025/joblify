@@ -49,6 +49,14 @@ What's already covered:
 
 Add tests as you add features. Aim for >70% coverage on `lib/`, >50% on `app/`.
 
+A rule that lives in SQL (a partial unique index, an `ON CONFLICT` clause) cannot be checked against
+a mocked client. Such a suite is named `*.db.test.ts`, runs against a migrated Postgres named by
+`TEST_DATABASE_URL`, and skips without one, as CI has no database. Example:
+`tests/unit/chat-notifications.db.test.ts`. To run it, point both `DATABASE_URL` and
+`DATABASE_URL_UNPOOLED` at a throwaway database with the extensions from `prisma/schema.prisma`, run
+`bunx prisma migrate deploy`, then run the suite with `TEST_DATABASE_URL` set to the same URL. Never
+point it at a shared or production database: it writes and deletes rows.
+
 ## Integration / e2e (Playwright)
 
 Real browser hitting a real (or stubbed) backend. Five critical paths gate Week 12 cutover.
