@@ -10,6 +10,7 @@ import {
 import { useProfileDraftStore } from '@/lib/stores/profile-draft';
 import { useAuthHint } from '@/lib/stores/auth-hint';
 import { DRAFT_OWNER_KEY } from '@/lib/stores/clear-drafts';
+import { saveProfile } from '@/app/actions/profile';
 
 vi.mock('@/app/actions/profile', () => ({ saveProfile: vi.fn() }));
 
@@ -70,5 +71,28 @@ describe('ProfileForm draft', () => {
       expect(useProfileDraftStore.getState().draft.headline).toBe('Saved on the laptop!'),
     );
     expect(useProfileDraftStore.getState().baseVersion).toBe('save-2');
+  });
+
+  // reset() to the saved values notifies watch(), and the debounced write it
+  // queues put the just-saved values straight back as a "restored draft".
+  it.each([
+    ['saving', 'Save profile'],
+    ['discarding', 'Discard'],
+  ])('leaves no draft behind after %s', async (_, button) => {
+    vi.mocked(saveProfile).mockResolvedValue(undefined);
+    render(
+      <ProfileForm
+        initial={{ ...saved, skillSlugs: ['go'] }}
+        version="save-2"
+        allSkills={[{ slug: 'go', label: 'Go' }]}
+      />,
+    );
+    await userEvent.type(headline(), '!');
+    await waitFor(() => expect(useProfileDraftStore.getState().draft.headline).toBeDefined());
+
+    await userEvent.click(screen.getByRole('button', { name: button }));
+    if (button === 'Save profile') expect(saveProfile).toHaveBeenCalled();
+    await new Promise((r) => setTimeout(r, 600));
+    expect(useProfileDraftStore.getState().draft).toEqual({});
   });
 });
