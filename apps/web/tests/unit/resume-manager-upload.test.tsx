@@ -15,7 +15,8 @@ vi.mock('@/app/actions/uploads', () => ({
   uploadResumeDirect: m.uploadResumeDirect,
   deleteResume: vi.fn(),
 }));
-vi.mock('next/navigation', () => ({
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 
