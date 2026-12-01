@@ -1,5 +1,6 @@
 import type { Prisma, WorkMode, JobType, ExperienceLevel } from '@prisma/client';
 import { salaryOverlapWhere } from './salary';
+import { salaryFilterError } from './job-search-query';
 
 const WORK_MODES = ['REMOTE', 'HYBRID', 'ONSITE'];
 const JOB_TYPES = ['FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERNSHIP', 'TEMPORARY'];
@@ -27,12 +28,14 @@ export function savedSearchWhere(query: string): Prisma.JobPostWhereInput {
 
   // Bracket overlapping salary bands, as the search route does — on the
   // annualised range, so "per month" and "per year" postings compare fairly.
-  const salaryMin = Number(p.get('salaryMin'));
-  const salaryMax = Number(p.get('salaryMax'));
-  const salaryWhere = salaryOverlapWhere(
-    Number.isFinite(salaryMin) && salaryMin > 0 ? salaryMin : null,
-    Number.isFinite(salaryMax) && salaryMax > 0 ? salaryMax : null,
-  );
+  // A bound the search refuses is left out: past the 32-bit salary columns it
+  // makes Prisma throw, and one stored before saveSearch checked would fail
+  // that person's digest on every run.
+  const bound = (key: string) => {
+    const raw = p.get(key) ?? '';
+    return salaryFilterError(raw) || Number(raw) <= 0 ? null : Number(raw);
+  };
+  const salaryWhere = salaryOverlapWhere(bound('salaryMin'), bound('salaryMax'));
   if (salaryWhere) and.push(salaryWhere);
 
   const q = p.get('q')?.trim();
