@@ -151,4 +151,20 @@ describe('saved jobs page', () => {
     expect(out).not.toContain('href="/jobs/archived"');
     expect(out).toContain('Role archived');
   });
+
+  // Saved searches only reach a person through the digest; the page used to
+  // promise new matches without saying the digest has to be on.
+  it('says new matches are not emailed while the digest is off, and where to turn it on', async () => {
+    m.requireRole.mockResolvedValue({ id: 'seeker_1', plan: 'PRO', digestOptIn: false });
+    const out = await html(await SavedJobsPage());
+    expect(out).toMatch(/not emailed while your daily digest is off/);
+    expect(out).toContain('href="/jobseeker/notifications"');
+  });
+
+  it('says new matches arrive in the digest when it is on', async () => {
+    m.requireRole.mockResolvedValue({ id: 'seeker_1', plan: 'PRO', digestOptIn: true });
+    const out = await html(await SavedJobsPage());
+    expect(out).toMatch(/New matches arrive in your daily digest/);
+    expect(out).not.toMatch(/digest is off/);
+  });
 });
