@@ -332,12 +332,31 @@ describe('updateApplicantStatus', () => {
     expect(m.captureException).toHaveBeenCalledTimes(1);
   });
 
-  it('keys each status email by application and status, so a retried send cannot repeat it', async () => {
+  it('keys each status email to one change, so a retried send cannot repeat it', async () => {
     await updateApplicantStatus(APP_ID, 'OFFER_EXTENDED', 'SUBMITTED');
     await runAfter();
-    expect(m.send.mock.calls[0]![1]).toEqual({
-      idempotencyKey: `status/${APP_ID}/OFFER_EXTENDED`,
-    });
+    expect(m.send.mock.calls[0]![1].idempotencyKey).toMatch(
+      new RegExp(`^status/${APP_ID}/OFFER_EXTENDED/`),
+    );
+  });
+
+  // A key of application and status alone would make Resend drop the second
+  // rejection below for 24 hours, leaving "Shortlisted" as the candidate's last
+  // email although they were rejected.
+  it('still emails a status the candidate already had once, after a move back', async () => {
+    vi.setSystemTime(new Date('2026-12-02T09:00:00Z'));
+    await updateApplicantStatus(APP_ID, 'REJECTED', 'SUBMITTED');
+    m.appFindFirst.mockResolvedValue({ ...APPLICATION, status: 'REJECTED' });
+    vi.setSystemTime(new Date('2026-12-02T09:01:00Z'));
+    await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'REJECTED');
+    m.appFindFirst.mockResolvedValue({ ...APPLICATION, status: 'SHORTLISTED' });
+    vi.setSystemTime(new Date('2026-12-02T09:02:00Z'));
+    await updateApplicantStatus(APP_ID, 'REJECTED', 'SHORTLISTED');
+    vi.useRealTimers();
+    await runAfter();
+    const keys = m.send.mock.calls.map(([, options]) => options.idempotencyKey);
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(3);
   });
 
   it('does not fail the transition when the email send fails', async () => {
