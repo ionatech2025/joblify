@@ -79,6 +79,20 @@ describe('applications page banners', () => {
     expect(out).toMatch(/<p role="status"[^>]*>You already applied to that job/);
   });
 
+  it('says when email to the candidate is paused, and how to start it again', async () => {
+    m.requireRole.mockResolvedValue({
+      id: 'seeker_1',
+      plan: 'PRO',
+      email: 'sam@old.example',
+      emailSuppressedAt: new Date('2026-11-30T10:00:00Z'),
+    });
+    const out = await html(await ApplicationsPage(params({ just_applied: '1' })));
+    expect(out).toMatch(/sam@old\.example/);
+    expect(out).toMatch(/interview, offer and status emails/i);
+    expect(out).toMatch(/Manage account/);
+    expect(out).not.toMatch(/you(&#x27;|')ll get an email/);
+  });
+
   it('shows neither banner on a plain visit', async () => {
     const out = await html(await ApplicationsPage(params({})));
     expect(out).not.toContain('role="status"');
