@@ -5,7 +5,8 @@
 - **Refused emails are seen:** the status-change, apply-confirmation and company-verification
   emails go through one `sendEmail` helper that throws when Resend answers with an error, so a
   refused offer or interview email is logged and reported to Sentry instead of vanishing. Status
-  emails carry the idempotency key `status/<applicationId>/<status>`.
+  emails carry an idempotency key per change (`status/<applicationId>/<status>/<changedAt>`), so a
+  retry cannot repeat one but a rejection made again after a restore is still sent.
 - **One bounce is not forever:** changing the primary email clears the bounce suppression, so the
   candidate gets interview, offer and status emails again. `/jobseeker/applications` says when
   email to their address bounced and that changing it under Manage account starts email again.

@@ -166,9 +166,10 @@ export async function updateApplicantStatus(
   // Email notification (best-effort), run inside after(): a floating promise
   // can be dropped the moment the response is sent on Fluid Compute.
   if (emailsCandidate(previousStatus, status)) {
+    const changedAt = Date.now();
     after(async () => {
       try {
-        await sendStatusEmail(application, status);
+        await sendStatusEmail(application, status, changedAt);
       } catch (err) {
         logger.warn({ err, applicationId }, 'status email send failed (non-blocking)');
         Sentry.captureException(err, { tags: { applicationId } });
@@ -186,8 +187,9 @@ async function sendStatusEmail(
     jobPost: { title: string; company: { companyProfile: { companyName: string } | null } };
   },
   status: ApplicationStatus,
+  changedAt: number,
 ): Promise<void> {
-  // Bounced / complained addresses are suppressed everywhere else; this path
+  // Bounced addresses are suppressed everywhere else; this path
   // used to skip the check and keep mailing them, which is what damages a
   // sending domain's reputation.
   if (await isEmailSuppressed(application.jobSeeker.email)) return;
@@ -208,7 +210,9 @@ async function sendStatusEmail(
         });
   await sendEmail(
     { from: EMAIL_FROM, to: application.jobSeeker.email, subject, text, html },
-    { idempotencyKey: `status/${application.id}/${status}` },
+    // Keyed to this change, not just the status: Resend drops a reused key for
+    // 24 hours, which would swallow a second rejection after a restore.
+    { idempotencyKey: `status/${application.id}/${status}/${changedAt}` },
   );
 }
 
