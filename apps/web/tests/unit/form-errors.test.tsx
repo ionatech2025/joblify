@@ -13,11 +13,19 @@ import {
   ProfileForm,
   type ProfileFormValues,
 } from '@/app/(authenticated)/jobseeker/profile/profile-form';
+import { ResumeBuilderForm } from '@/app/(authenticated)/jobseeker/resumes/builder/builder-form';
 import { useProfileDraftStore } from '@/lib/stores/profile-draft';
+import { useWorkHistoryDraftStore } from '@/lib/stores/work-history-draft';
 import { useUiStore } from '@/lib/stores/ui';
 
-const m = vi.hoisted(() => ({ saveProfile: vi.fn() }));
+const m = vi.hoisted(() => ({
+  saveProfile: vi.fn(),
+  saveWorkExperiences: vi.fn(),
+  generateResume: vi.fn(),
+}));
 vi.mock('@/app/actions/profile', () => ({ saveProfile: m.saveProfile }));
+vi.mock('@/app/actions/work-experience', () => ({ saveWorkExperiences: m.saveWorkExperiences }));
+vi.mock('@/app/actions/generate-resume', () => ({ generateResume: m.generateResume }));
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof Navigation>()),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
@@ -34,6 +42,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   useProfileDraftStore.getState().clear();
+  useWorkHistoryDraftStore.getState().clear();
   useUiStore.setState({ toasts: [] });
 });
 
@@ -73,5 +82,42 @@ describe('ProfileForm', () => {
     expect(alert.textContent).toMatch(/still here/i);
     expect(alert.textContent).toMatch(/try again/i);
     expect(headline.value).toBe('Backend engineer at Acme');
+  });
+});
+
+describe('ResumeBuilderForm', () => {
+  const entry = {
+    company: 'Acme',
+    title: 'Engineer',
+    startDate: '2021',
+    endDate: 'Present',
+    description: '',
+  };
+
+  it('says why a résumé cannot be generated at the limit', async () => {
+    m.generateResume.mockResolvedValue({
+      ok: false,
+      error: 'You can keep up to 10 résumés. Delete one to generate another.',
+    });
+    const user = userEvent.setup();
+    render(<ResumeBuilderForm initialEntries={[entry]} />);
+    await user.click(screen.getByRole('button', { name: 'Generate resume PDF' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'You can keep up to 10 résumés. Delete one to generate another.',
+    );
+  });
+
+  it('keeps the work history and says to try again when saving fails', async () => {
+    m.saveWorkExperiences.mockRejectedValue(REDACTED);
+    const user = userEvent.setup();
+    render(<ResumeBuilderForm initialEntries={[entry]} />);
+    const title = screen.getByRole('textbox', { name: /title/i }) as HTMLInputElement;
+    await user.type(title, ' II');
+    await user.click(screen.getByRole('button', { name: 'Save work experience' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).not.toContain('Server Components');
+    expect(alert.textContent).toMatch(/still here/i);
+    expect(title.value).toBe('Engineer II');
   });
 });
