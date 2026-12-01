@@ -17,7 +17,7 @@ function caught(fn: () => unknown): unknown {
 }
 
 describe('errorMessage', () => {
-  it("shows the reason an action returned, rethrown by unwrap()", () => {
+  it('shows the reason an action returned, rethrown by unwrap()', () => {
     const err = caught(() => unwrap(fail('You can save up to 20 searches.')));
     expect(errorMessage(err)).toBe('You can save up to 20 searches.');
   });

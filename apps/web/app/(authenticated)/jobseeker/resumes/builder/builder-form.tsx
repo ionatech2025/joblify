@@ -15,6 +15,7 @@ import { useHydrated } from '@/lib/use-hydrated';
 import { savedValuesVersion, useFormDraft } from '@/lib/use-form-draft';
 import { useWorkHistoryDraftStore } from '@/lib/stores/work-history-draft';
 import { toast } from '@/lib/stores/ui';
+import { errorMessage, unwrap } from '@/lib/action-result';
 import { endsBeforeStart } from '@/lib/resume/date-order';
 import { moveFocusFromRowAction } from '../../move-focus';
 
@@ -91,7 +92,7 @@ export function ResumeBuilderForm({ initialEntries }: { initialEntries: FormValu
         setSaved(true);
         toast.success('Work experience saved');
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Save failed.';
+        const message = errorMessage(err);
         setError(message);
         toast.error("Couldn't save", message);
       }
@@ -103,12 +104,15 @@ export function ResumeBuilderForm({ initialEntries }: { initialEntries: FormValu
     setResumeUrl(null);
     startGenerating(async () => {
       try {
-        const resume = await generateResume();
+        const resume = unwrap(await generateResume());
         // The authenticated download route — generated PDFs are private too.
         setResumeUrl(`/api/v1/resumes/${resume.id}/file`);
         toast.success('Resume generated', 'Your PDF is ready.');
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Could not generate a resume.';
+        const message = errorMessage(
+          err,
+          'Something went wrong on our side. Try again in a moment.',
+        );
         setError(message);
         toast.error("Couldn't generate resume", message);
       }

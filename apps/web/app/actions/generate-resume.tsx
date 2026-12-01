@@ -5,6 +5,7 @@ import { headers } from 'next/headers';
 import { renderToBuffer } from '@react-pdf/renderer';
 import type { Prisma } from '@prisma/client';
 import { requireRole } from '@/lib/auth';
+import { type ActionResult, fail, succeed } from '@/lib/action-result';
 import { db } from '@/lib/db';
 import { withAudit } from '@/lib/audit';
 import {
@@ -23,15 +24,14 @@ import { clientIp } from '@/lib/security/client-ip';
 // instead of requiring a pre-made file upload. The generated PDF is stored
 // through the same Resume model as an uploaded file, so it shows up
 // alongside uploads in "My resumes" with no separate UI needed.
-export async function generateResume(): Promise<{ id: string }> {
+export async function generateResume(): Promise<ActionResult<{ id: string }>> {
   const user = await requireRole('JOB_SEEKER');
 
-  const maxResumes = MAX_ACTIVE_RESUMES ?? 10;
-  if (db.resume?.count) {
-    const active = await db.resume.count({ where: { userId: user.id, deletedAt: null } });
-    if (active >= maxResumes) {
-      throw new Error(`You can keep up to ${maxResumes} résumés. Delete one to generate another.`);
-    }
+  const active = await db.resume.count({ where: { userId: user.id, deletedAt: null } });
+  if (active >= MAX_ACTIVE_RESUMES) {
+    return fail(
+      `You can keep up to ${MAX_ACTIVE_RESUMES} résumés. Delete one to generate another.`,
+    );
   }
 
   const profile = await db.jobSeekerProfile.findUnique({
@@ -123,5 +123,5 @@ export async function generateResume(): Promise<{ id: string }> {
     }
   });
 
-  return created;
+  return succeed(created);
 }
