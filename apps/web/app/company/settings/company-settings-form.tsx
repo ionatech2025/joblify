@@ -66,7 +66,6 @@ export function CompanySettingsForm({
   const [logo, setLogo] = useState<string | null>(logoUrl);
   const [logoBusy, setLogoBusy] = useState(false);
   const logoInput = useRef<HTMLInputElement>(null);
-  const clearDraft = useCompanySettingsDraftStore((s) => s.clear);
   const {
     register,
     handleSubmit,
@@ -79,7 +78,7 @@ export function CompanySettingsForm({
   });
 
   // Restore on mount, then persist on a debounce. See lib/use-form-draft.ts.
-  useFormDraft({
+  const discardDraft = useFormDraft({
     store: useCompanySettingsDraftStore,
     watch,
     reset,
@@ -92,11 +91,11 @@ export function CompanySettingsForm({
     start(async () => {
       try {
         unwrap(await updateCompanyProfile(values));
-        clearDraft();
-        setRestoredDraft(false);
         // Rebase the dirty baseline onto what was just saved, so the bar reads
         // "All changes saved" rather than staying dirty until a reload.
         reset(values);
+        discardDraft();
+        setRestoredDraft(false);
         router.refresh();
         if (resubmit) toast.success('Resubmitted for review', 'An administrator will review it.');
         else toast.success('Company profile saved');
@@ -301,8 +300,8 @@ export function CompanySettingsForm({
             dirty={isDirty || restoredDraft}
             saving={pending}
             onDiscard={() => {
-              clearDraft();
               reset(initial);
+              discardDraft();
               setRestoredDraft(false);
             }}
             saveLabel={resubmit ? 'Resubmit for review' : 'Save changes'}

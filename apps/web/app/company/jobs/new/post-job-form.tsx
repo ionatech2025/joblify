@@ -38,7 +38,6 @@ export function PostJobForm() {
   // and would report the form as clean. Tracked separately so the dirty bar
   // tells the truth after a reload.
   const [restoredDraft, setRestoredDraft] = useState(false);
-  const clearDraft = usePostJobDraftStore((s) => s.clear);
 
   const {
     register,
@@ -54,7 +53,7 @@ export function PostJobForm() {
   });
 
   // Restore on mount, then persist on a debounce. See lib/use-form-draft.ts.
-  useFormDraft({
+  const discardDraft = useFormDraft({
     store: usePostJobDraftStore,
     watch,
     reset,
@@ -74,7 +73,7 @@ export function PostJobForm() {
     startTransition(async () => {
       try {
         const id = unwrap(await postJob(values));
-        clearDraft();
+        discardDraft();
         setRestoredDraft(false);
         toast.success(values.publish ? 'Job posted' : 'Draft saved');
         router.push(`/company/jobs/${id}/edit?just_posted=1`);
@@ -88,8 +87,8 @@ export function PostJobForm() {
 
   function onDiscard() {
     if (!window.confirm('Discard this draft? The fields will be emptied.')) return;
-    clearDraft();
     reset(initialValues as PostJobFormValues);
+    discardDraft();
     setRestoredDraft(false);
   }
 
