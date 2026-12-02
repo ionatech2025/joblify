@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-02 — A page for each application
+
+- **Application page:** `/jobseeker/applications/<id>` shows a candidate what they applied for and
+  where it stands: the job as the database holds it (title, company, location, description), even
+  after the job was closed, archived or deleted, the date applied, the cover letter, a download link
+  for the résumé sent, and the status in the list's words. Withdraw works as on the list, with the
+  same confirm and the status on screen. Another user gets not-found.
+- **Older applications can be found:** the status filter on `/jobseeker/applications` and
+  `GET /api/v1/applications?status=` runs in the query, so an interview or offer older than the
+  newest 50 shows under its status. The menu counts every status in the history and uses the words
+  the rows use ("Not selected", not "Rejected").
+- **Links open the application:** list rows, status notifications, the status-change email and the
+  apply confirmation open the application page instead of the public job page or the whole list.
+- **Plain failures:** the daily digest toggle and the data export button read failures through
+  `errorMessage()`. The export says it allows two downloads a day instead of "rate-limited".
+
 ## 2026-12-02 — Owner decisions: applicant privacy, Uganda data protection, sessions
 
 - **A removed job hides its applicants:** when an admin removes a job after a report, the company's

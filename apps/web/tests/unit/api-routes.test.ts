@@ -42,12 +42,14 @@ beforeEach(() => {
 });
 
 describe('GET /api/v1/applications', () => {
+  const APPLICATIONS = new Request('http://localhost/api/v1/applications');
+
   it('returns 401 when unauthenticated or not a jobseeker', async () => {
     m.currentUser.mockResolvedValueOnce(null);
-    expect((await getApplications()).status).toBe(401);
+    expect((await getApplications(APPLICATIONS)).status).toBe(401);
 
     m.currentUser.mockResolvedValueOnce({ id: 'comp-1', userType: 'COMPANY' });
-    expect((await getApplications()).status).toBe(401);
+    expect((await getApplications(APPLICATIONS)).status).toBe(401);
   });
 
   it('returns the seeker applications with Cache-Control: private, no-store', async () => {
@@ -59,20 +61,18 @@ describe('GET /api/v1/applications', () => {
         appliedAt: new Date('2026-10-10T12:00:00Z'),
         matchScore: 0.85,
         jobPost: {
-          slug: 'rust-eng',
           title: 'Rust Engineer',
           company: { companyProfile: { companyName: 'Acme' } },
         },
       },
     ]);
-    const res = await getApplications();
+    const res = await getApplications(APPLICATIONS);
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('private, no-store');
     await expect(res.json()).resolves.toEqual([
       {
         id: 'app-1',
         jobPostId: 'job-1',
-        slug: 'rust-eng',
         jobTitle: 'Rust Engineer',
         companyName: 'Acme',
         status: 'SHORTLISTED',

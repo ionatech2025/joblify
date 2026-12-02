@@ -1,4 +1,4 @@
-// An in-memory stand-in for one Prisma model's findMany and count, so a test can
+// An in-memory stand-in for one Prisma model's findMany, count and groupBy, so a test can
 // assert which rows a query returns instead of the shape of the `where` it built.
 // It understands only the operators the tests need and throws on anything else,
 // and it follows Postgres for NULL: a comparison with NULL is never true, and a
@@ -105,6 +105,19 @@ export function fakeModel<T extends Row>(rows: T[]) {
       return sorted.slice(skip, take == null ? undefined : skip + take);
     },
     count: async (args: { where?: Where } = {}): Promise<number> => select(args.where).length,
+    groupBy: async (args: { by: string[]; where?: Where; _count: { _all: true } }) => {
+      const groups = new Map<string, Row & { _count: { _all: number } }>();
+      for (const row of select(args.where)) {
+        const key = JSON.stringify(args.by.map((f) => row[f]));
+        const group = groups.get(key) ?? {
+          ...Object.fromEntries(args.by.map((f) => [f, row[f]])),
+          _count: { _all: 0 },
+        };
+        group._count._all += 1;
+        groups.set(key, group);
+      }
+      return [...groups.values()];
+    },
     // Writes land on the rows handed in, so a test reads the end state from them.
     updateManyAndReturn: async (args: { where?: Where; data: Partial<T> }): Promise<T[]> => {
       const hit = select(args.where);

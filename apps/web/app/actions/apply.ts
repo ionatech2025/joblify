@@ -173,7 +173,7 @@ export async function submitApplication(formData: FormData): Promise<ActionResul
           jobseekerName: user.firstName ?? user.email,
           jobTitle: job.title,
           companyName: job.company.companyProfile?.companyName ?? 'the team',
-          applicationUrl: `${process.env.NEXT_PUBLIC_SITE_URL ?? ''}/jobseeker/applications`,
+          applicationUrl: `${process.env.NEXT_PUBLIC_SITE_URL ?? ''}/jobseeker/applications/${application.id}`,
         });
         await sendEmail({ from: EMAIL_FROM, to: user.email, subject, text, html });
       }

@@ -5,7 +5,7 @@ import { prerender } from 'react-dom/static';
 const m = vi.hoisted(() => ({
   requireRole: vi.fn(),
   appFindMany: vi.fn(),
-  appCount: vi.fn(),
+  appGroupBy: vi.fn(),
   resumeFindMany: vi.fn(),
   savedJobFindMany: vi.fn(),
   savedSearchFindMany: vi.fn(),
@@ -14,7 +14,7 @@ const m = vi.hoisted(() => ({
 vi.mock('@/lib/auth', () => ({ requireRole: m.requireRole }));
 vi.mock('@/lib/db', () => ({
   db: {
-    jobApplication: { findMany: m.appFindMany, count: m.appCount },
+    jobApplication: { findMany: m.appFindMany, groupBy: m.appGroupBy },
     resume: { findMany: m.resumeFindMany },
     savedJob: { findMany: m.savedJobFindMany },
     savedSearch: { findMany: m.savedSearchFindMany },
@@ -54,7 +54,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.requireRole.mockResolvedValue({ id: 'seeker_1', plan: 'PRO' });
   m.appFindMany.mockResolvedValue([]);
-  m.appCount.mockResolvedValue(0);
+  m.appGroupBy.mockResolvedValue([]);
   m.resumeFindMany.mockResolvedValue([
     {
       id: 'r1',

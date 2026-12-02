@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { Briefcase } from 'lucide-react';
+import type { ApplicationStatus } from '@prisma/client';
 import {
   useApplications,
   useWithdrawApplication,
+  withdrawConfirmation,
   type ApplicationListItem,
 } from '@/lib/query/applications';
 import { Badge } from '@/app/components/ui/badge';
@@ -28,39 +29,31 @@ import { moveFocusFromRowAction } from '../move-focus';
  * cards — one row per application instead of one 100px card, so a real history
  * fits on a screen.
  *
- * Filtering is read from the URL, and *written* by the control-panel filter
- * menu the page renders server-side. The rows themselves stay in the react-query
- * cache because this list refetches in the background and withdraws
- * optimistically; the filter is applied over that cache rather than refetched,
- * since it is one user's own applications and already all in memory.
+ * The status filter is written by the control-panel filter menu the page
+ * renders server-side, and runs in the query on the server: the list loads only
+ * the newest applications, so filtering in memory would hide an older interview.
+ * The rows stay in the react-query cache because this list refetches in the
+ * background and withdraws optimistically.
  */
 export function ApplicationsList({
   userId,
+  status = null,
   initialData,
   total,
 }: {
   userId: string;
+  status?: ApplicationStatus | null;
   initialData: ApplicationListItem[];
-  /** Total the user actually has, so a truncated load can say so. */
+  /** How many match the filter, so a truncated load can say so. */
   total: number;
 }) {
-  const { data, isFetching } = useApplications(userId, initialData);
+  const { data, isFetching } = useApplications(userId, status, initialData);
   const withdraw = useWithdrawApplication(userId);
-  const searchParams = useSearchParams();
-  const loaded = data ?? initialData;
-
-  const statusFilter = searchParams.get('status') ?? '';
-  const items = statusFilter ? loaded.filter((a) => a.status === statusFilter) : loaded;
+  const items = data ?? initialData;
 
   function onWithdraw(a: ApplicationListItem, button: HTMLButtonElement) {
     if (withdraw.isPending) return;
-    if (
-      !window.confirm(
-        `Withdraw your application for ${a.jobTitle}? Its status is ${applicationStatusLabel(a.status)}. This can't be undone, and you can't apply to this job again.`,
-      )
-    ) {
-      return;
-    }
+    if (!window.confirm(withdrawConfirmation(a))) return;
     moveFocusFromRowAction(button, button.closest('tr')?.querySelector('a'));
     withdraw.mutate(a, {
       onSuccess: () => toast.success('Application withdrawn'),
@@ -68,7 +61,7 @@ export function ApplicationsList({
     });
   }
 
-  if (loaded.length === 0) {
+  if (items.length === 0 && !status) {
     return (
       <EmptyState
         icon={<Briefcase />}
@@ -88,7 +81,10 @@ export function ApplicationsList({
       key: 'role',
       header: 'Role',
       cell: (a) => (
-        <Link href={`/jobs/${a.slug}`} className="text-fg font-medium no-underline hover:underline">
+        <Link
+          href={`/jobseeker/applications/${a.id}`}
+          className="text-fg font-medium no-underline hover:underline"
+        >
           {a.jobTitle}
         </Link>
       ),
@@ -149,10 +145,10 @@ export function ApplicationsList({
 
   return (
     <>
-      {total > loaded.length && (
+      {total > items.length && (
         <p className="text-warn bg-warn-subtle rounded-card border-warn/25 mb-2 border px-2.5 py-1.5 text-[12px]">
-          Showing your {loaded.length} most recent applications of {total}. Filter by status to
-          narrow the list.
+          Showing your {items.length} most recent applications of {total}.
+          {status ? null : ' Filter by status to narrow the list.'}
         </p>
       )}
       {items.length === 0 ? (

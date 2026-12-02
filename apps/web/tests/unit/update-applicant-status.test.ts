@@ -243,6 +243,14 @@ describe('updateApplicantStatus', () => {
     expect(m.statusChangeTemplate.mock.calls[0]![0].status).toBe('Interview scheduled');
   });
 
+  it('links the status email to the application page', async () => {
+    await updateApplicantStatus(APP_ID, 'OFFER_EXTENDED', 'SUBMITTED');
+    await runAfter();
+    expect(m.statusChangeTemplate.mock.calls[0]![0].applicationUrl).toMatch(
+      new RegExp(`/jobseeker/applications/${APP_ID}$`),
+    );
+  });
+
   it('sends the dedicated not-selected email on rejection, not a bare status line', async () => {
     await updateApplicantStatus(APP_ID, 'REJECTED', 'SUBMITTED');
     await runAfter();
