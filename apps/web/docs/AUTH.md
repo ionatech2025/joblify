@@ -126,6 +126,19 @@ While LinkedIn review is pending, ship with Google + email/password. Flip Linked
 
 Clerk manages it. No local session store on our side; nothing to scale. The Postgres `LoginSession` model was a legacy concept and isn't used in V1 — login activity tracking goes through Clerk's session events instead.
 
+## Session lifetime and devices
+
+The app sets no session timeout of its own. The **Sessions** page of the Clerk dashboard sets two limits: a maximum lifetime, 7 days by default on new instances, and an inactivity timeout, off by default ([Clerk session options](https://clerk.com/docs/guides/secure/session-options)). Nothing in this repository changes either default. The repository cannot read the dashboard, so confirm both values there.
+
+- **No inactivity timeout, so no timeout warning.** WCAG 2.2 SC 2.2.1 (Timing Adjustable) lets a person turn off, adjust, or extend a time limit, usually through a warning with at least 20 seconds to extend it. With the inactivity timeout off, the only limit is the maximum lifetime. SC 2.2.1 exempts a limit longer than 20 hours.
+- **People can see and end their sessions.** **Manage account** in the header's `<UserButton>` opens Clerk's `<UserProfile>`. Its **Security** page has an **Active devices** list of every active session on the account (`user.getSessions()`), with **Sign out of device** on each one except the device in use. Clerk wraps that action in `useReverification`, so it can ask the person to confirm who they are first. This meets the OWASP ASVS 5.0 session management (V7) requirement that users can view their active sessions and end any of them. Source: `ActiveDevicesSection.tsx` in `packages/ui/src/components/UserProfile/` and the `userProfile.start.activeDevicesSection` strings in `packages/localizations/src/en-US.ts` of [clerk/javascript](https://github.com/clerk/javascript), read on 2026-12-02 from `main`.
+
+If you turn on an inactivity timeout in the Clerk dashboard, add these before you deploy it:
+
+1. Find out from Clerk's documentation what counts as activity, so that the extend action below resets the timeout.
+2. Add a client component that warns the signed-in person before the timeout ends, at least 20 seconds ahead, and extends the session with one action, such as a **Stay signed in** button (SC 2.2.1).
+3. Update this section and the session bullet in [SECURITY.md](./SECURITY.md#authentication).
+
 ## Webhook signing
 
 Clerk uses `svix`. The handler at `/api/v1/webhooks/clerk` verifies HMAC; rotation is via the Clerk dashboard. If you suspect a leak, rotate the signing secret and update `CLERK_WEBHOOK_SECRET` in Vercel; the handler picks up the new secret on next deploy.

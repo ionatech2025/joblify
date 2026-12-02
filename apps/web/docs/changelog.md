@@ -13,6 +13,10 @@
   to report a breach to the Personal Data Protection Office, and to email the people affected,
   without delay. It claims no registration. `docs/OPERATIONS.md` has the breach runbook. Both
   need counsel review before launch.
+- **Session controls recorded:** `docs/AUTH.md` and `docs/SECURITY.md` say the app keeps Clerk's
+  default of no inactivity timeout, so WCAG 2.2 SC 2.2.1 has no timeout to warn about, and that
+  **Manage account**, then **Security**, then **Active devices** lets people see and end their
+  sessions (OWASP ASVS 5.0). AUTH.md says what to build if an inactivity timeout is turned on.
 
 ## 2026-12-02 — What a form says when it fails
 

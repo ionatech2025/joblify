@@ -36,6 +36,11 @@ Clerk owns user auth. See [AUTH.md](./AUTH.md). Key safeguards:
 - **Webhook signatures verified** with svix HMAC over the raw body. Forged webhooks return 400.
 - **Session cookies set by Clerk** — httpOnly, SameSite=Lax, Secure in production.
 - **No JWT in localStorage**. The client never sees a token.
+- **No inactivity timeout.** The app keeps Clerk's default, which has none, so WCAG 2.2 SC 2.2.1 has
+  no timeout to warn about. People see and end their sessions under **Manage account**, then
+  **Security**, then **Active devices**, which meets the OWASP ASVS 5.0 requirement to view and end
+  active sessions. [AUTH.md](./AUTH.md#session-lifetime-and-devices) has the sources and what to
+  add if an inactivity timeout is turned on in the Clerk dashboard.
 - **Roles are not derived from Clerk organizations.** `organizationMembership.created` is logged and
   ignored (`app/api/v1/webhooks/clerk/route.ts`); it used to set `userType = COMPANY`, which — with
   Organizations enabled — let anyone mint a COMPANY account. Becoming a company is
