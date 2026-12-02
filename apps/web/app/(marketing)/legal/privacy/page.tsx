@@ -152,10 +152,10 @@ export default function PrivacyPage() {
         </p>
         <p>
           If a security breach exposes your personal data, we will report it to the Personal Data
-          Protection Office without delay. We will also email the people affected without delay,
-          saying what happened, which data it involved, and what they can do to protect themselves.
-          You can complain to the Personal Data Protection Office, Uganda&apos;s data-protection
-          regulator.
+          Protection Office immediately, as the Act requires. We will also email the people affected
+          without delay, saying what happened, which data it involved, and what they can do to
+          protect themselves. You can complain to the Personal Data Protection Office, Uganda&apos;s
+          data-protection regulator.
         </p>
 
         <h2>Cookies</h2>

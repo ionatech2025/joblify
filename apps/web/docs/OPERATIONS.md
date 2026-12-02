@@ -79,7 +79,7 @@ The controller named in `NEXT_PUBLIC_CONTROLLER_NAME` decides whether an inciden
    - How many people it affects, and whether any are in Uganda, the EEA, or the UK.
    - The cause, and what you did to contain it.
 4. Decide whether personal data was exposed. If you cannot rule it out, treat it as exposed.
-5. If personal data was exposed, notify the Personal Data Protection Office without delay. Include the facts from step 3 and what you did about them. If people in the EEA or UK are affected, also notify the supervisory authority within 72 hours (GDPR Art. 33, see [COMPLIANCE.md](./COMPLIANCE.md#breach-response)).
+5. If personal data was exposed, notify the Personal Data Protection Office immediately; Uganda's Act requires immediate notice, not a fixed window. Include the facts from step 3 and what you did about them. If people in the EEA or UK are affected, also notify the supervisory authority within 72 hours (GDPR Art. 33, see [COMPLIANCE.md](./COMPLIANCE.md#breach-response)).
 6. Email every affected person without delay, at their account address. Say what happened, which of their data it involved, what they can do to protect themselves, and how to reach `NEXT_PUBLIC_PRIVACY_EMAIL`. The privacy policy (`app/(marketing)/legal/privacy/page.tsx`) promises this email.
 7. Record the breach, even if you decide not to notify anyone. Write down the facts from step 3, the decision in step 4 and why, and each notice you sent with its date. Keep the record outside this repository, because it names people.
 
