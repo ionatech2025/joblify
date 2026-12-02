@@ -21,6 +21,7 @@ const m = vi.hoisted(() => {
     jobFindFirst: vi.fn(),
     appFindUnique: vi.fn(),
     appCreate: vi.fn(),
+    confirmTemplate: vi.fn(),
     appFindFirst: vi.fn(),
     appUpdate: vi.fn(),
     appUpdateMany: vi.fn(),
@@ -75,7 +76,10 @@ vi.mock('@/lib/email/resend', async (importOriginal) => ({
   isEmailSuppressed: m.isEmailSuppressed,
 }));
 vi.mock('@/lib/email/templates', () => ({
-  applicationConfirm: () => ({ subject: 's', text: 't', html: 'h' }),
+  applicationConfirm: (t: unknown) => {
+    m.confirmTemplate(t);
+    return { subject: 's', text: 't', html: 'h' };
+  },
 }));
 vi.mock('@/lib/observability/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 vi.mock('@sentry/nextjs', () => ({ captureException: m.captureException }));
@@ -306,6 +310,14 @@ describe('submitApplication', () => {
     expect(data.resumeId).toBe(RESUME_ID);
     expect(data.coverLetter).toBe('hi');
     expect(data.status).toBe('SUBMITTED');
+  });
+
+  it('links the confirmation email to the new application', async () => {
+    await submitApplication(fd());
+    for (const cb of m.afterCallbacks.splice(0)) await cb();
+    expect(m.confirmTemplate.mock.calls[0]![0].applicationUrl).toMatch(
+      /\/jobseeker\/applications\/app1$/,
+    );
   });
 
   it('reports a confirmation email that Resend refuses', async () => {

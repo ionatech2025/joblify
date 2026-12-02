@@ -206,7 +206,7 @@ async function sendStatusEmail(
       : statusChange({
           ...who,
           status: APPLICATION_STATUS_LABEL[status],
-          applicationUrl: `${site}/jobseeker/applications`,
+          applicationUrl: `${site}/jobseeker/applications/${application.id}`,
         });
   await sendEmail(
     { from: EMAIL_FROM, to: application.jobSeeker.email, subject, text, html },

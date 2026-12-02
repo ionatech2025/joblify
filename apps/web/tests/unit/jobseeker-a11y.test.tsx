@@ -140,6 +140,7 @@ function notification(id: string, over: Partial<NotificationItem> = {}): Notific
     id,
     kind: 'APPLICATION_STATUS_CHANGED',
     payload: {
+      applicationId: 'a1',
       jobTitle: 'Backend Engineer',
       companyName: 'Acme',
       message: 'Your application status changed to Shortlisted.',
@@ -172,7 +173,7 @@ describe('NotificationsList', () => {
     expect(screen.getByText('Backend Engineer at Acme')).toBeDefined();
     expect(screen.getByText('Your application status changed to Shortlisted.')).toBeDefined();
     const row = screen.getByRole('link', { name: /^Unread:\s?Application update$/ });
-    expect(row.getAttribute('href')).toBe('/jobseeker/applications');
+    expect(row.getAttribute('href')).toBe('/jobseeker/applications/a1');
 
     await userEvent.click(row);
     expect(posts().map(([url]) => url)).toEqual(['/api/v1/notifications/n1/read']);

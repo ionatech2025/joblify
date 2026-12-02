@@ -24,7 +24,8 @@ function under(prefix: string, field: unknown): string | null {
   return typeof field === 'string' && field !== '' ? prefix + encodeURIComponent(field) : null;
 }
 
-const applications: Destination = () => '/jobseeker/applications';
+const application: Destination = (p) =>
+  under('/jobseeker/applications/', p.applicationId) ?? '/jobseeker/applications';
 const applicants: Destination = (p) => under('/company/applicants/', p.jobId);
 const jobPage: Destination = (p) => under('/jobs/', p.jobSlug);
 const subscribers: Destination = () => '/company/jobseekers?filter=subscribed';
@@ -44,18 +45,18 @@ export const NOTIFICATION_KIND: Record<
   APPLICATION_SUBMITTED: {
     label: 'Application submitted',
     icon: Send,
-    opens: { JOB_SEEKER: applications, COMPANY: applicants },
+    opens: { JOB_SEEKER: application, COMPANY: applicants },
   },
   APPLICATION_STATUS_CHANGED: {
     label: 'Application update',
     icon: BriefcaseBusiness,
-    opens: { JOB_SEEKER: applications, COMPANY: applicants },
+    opens: { JOB_SEEKER: application, COMPANY: applicants },
   },
   NEW_APPLICANT: { label: 'New applicant', icon: UserPlus, opens: { COMPANY: applicants } },
   INTERVIEW_SCHEDULED: {
     label: 'Interview scheduled',
     icon: CalendarCheck,
-    opens: { JOB_SEEKER: applications, COMPANY: applicants },
+    opens: { JOB_SEEKER: application, COMPANY: applicants },
   },
   INVITATION_RECEIVED: {
     label: 'Invitation',
