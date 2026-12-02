@@ -72,7 +72,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@clerk/testing": "^1.14.10",
+    "@clerk/testing": "^2.3.1",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@tanstack/react-query-devtools": "^5.108.4",
