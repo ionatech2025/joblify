@@ -3,7 +3,7 @@
 import { useId, useState, useTransition } from 'react';
 import { Flag } from 'lucide-react';
 import { reportJob } from '@/app/actions/report-job';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, unwrap } from '@/lib/action-result';
 import { Button } from '@/app/components/ui/button';
 import { Select, Textarea } from '@/app/components/ui/form';
 import { toast } from '@/lib/stores/ui';
@@ -37,7 +37,7 @@ export function ReportJob({ jobPostId }: { jobPostId: string }) {
         setSent(true);
         toast.success('Report sent', 'A moderator will review this posting.');
       } catch (err) {
-        toast.error("Couldn't send the report", err instanceof Error ? err.message : 'Try again.');
+        toast.error("Couldn't send the report", errorMessage(err));
       }
     });
   }

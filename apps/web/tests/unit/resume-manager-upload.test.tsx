@@ -2,6 +2,7 @@
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type * as Navigation from 'next/navigation';
 
 const m = vi.hoisted(() => ({
   upload: vi.fn(),
@@ -15,7 +16,8 @@ vi.mock('@/app/actions/uploads', () => ({
   uploadResumeDirect: m.uploadResumeDirect,
   deleteResume: vi.fn(),
 }));
-vi.mock('next/navigation', () => ({
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof Navigation>()),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 

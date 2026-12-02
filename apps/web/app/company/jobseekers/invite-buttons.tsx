@@ -6,7 +6,7 @@ import { addVirtualInternToChat } from '@/app/actions/chat';
 import { inviteJobseeker } from '@/app/actions/invitations';
 import { Button } from '@/app/components/ui/button';
 import { toast } from '@/lib/stores/ui';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 
 export function InviteButtons({
   jobSeekerUserId,
@@ -25,7 +25,7 @@ export function InviteButtons({
         unwrap(await addVirtualInternToChat(jobSeekerUserId));
         toast.success('Added to virtual-intern chat');
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Something went wrong.';
+        const message = errorMessage(err, SERVER_FAULT_SHORT);
         toast.error("Couldn't add to chat", message);
       }
     });
@@ -34,12 +34,10 @@ export function InviteButtons({
   function onInvite() {
     startTransition(async () => {
       try {
-        // Daily rate-limit and plan-gate failures throw here and must reach
-        // the user as a toast instead of the full-page error boundary.
         unwrap(await inviteJobseeker(jobSeekerUserId, profileType));
         toast.success('Invitation sent');
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Something went wrong.';
+        const message = errorMessage(err, SERVER_FAULT_SHORT);
         toast.error("Couldn't send the invitation", message);
       }
     });

@@ -10,7 +10,7 @@ import { Checkbox } from '@/app/components/ui/form';
 import { EmptyState } from '@/app/components/ui/empty-state';
 import { ListView, type ListColumn } from '@/app/components/console/list-view';
 import { TimeStamp } from '@/app/components/ui/timestamp';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 import { toast } from '@/lib/stores/ui';
 import { focusAfterRemoving, ReasonForm, useFocusAfterRender } from './decision';
 
@@ -45,7 +45,9 @@ export function JobReportsQueue({
 }) {
   const [rows, setRows] = useState(initial);
   const [removing, setRemoving] = useState<string | null>(null);
-  const [revokeCompany, setRevokeCompany] = useState(false);
+  // Per report, so a tick never carries over to another row's form.
+  const [revokeCompany, setRevokeCompany] = useState<Record<string, boolean>>({});
+  const [keptReasons, setKeptReasons] = useState<Record<string, string>>({});
   const [, startTransition] = useTransition();
   const focus = useFocusAfterRender();
 
@@ -69,11 +71,15 @@ export function JobReportsQueue({
               : 'Job removed',
         );
       } catch (err) {
+        const reason = resolution.outcome === 'ACTIONED' ? resolution.reason : null;
+        const message = errorMessage(err, reason ? SERVER_FAULT : SERVER_FAULT_SHORT);
         setRows(prev);
-        toast.error(
-          "Couldn't resolve that report",
-          err instanceof Error ? err.message : 'Try again.',
-        );
+        if (reason) {
+          setKeptReasons((k) => ({ ...k, [report.id]: reason }));
+          // Not over a reason form the admin has opened on another row since.
+          setRemoving((open) => open ?? report.id);
+        }
+        toast.error("Couldn't resolve that report", message);
       }
     });
   }
@@ -136,12 +142,13 @@ export function JobReportsQueue({
         removing === r.id ? (
           <ReasonForm
             label={`Reason for removing ${r.jobTitle}`}
+            initial={keptReasons[r.id]}
             hint="Kept in the audit log. The company and every applicant are told it was removed."
             submitLabel="Remove job"
             onSubmit={(reason) =>
               decide(
                 r,
-                r.companyVerified && revokeCompany
+                r.companyVerified && revokeCompany[r.id]
                   ? { outcome: 'ACTIONED', reason, revokeCompany: true }
                   : { outcome: 'ACTIONED', reason },
               )
@@ -154,8 +161,8 @@ export function JobReportsQueue({
             {r.companyVerified ? (
               <Checkbox
                 label={`Also revoke ${r.companyName}'s verification and take down its other jobs`}
-                checked={revokeCompany}
-                onChange={(e) => setRevokeCompany(e.target.checked)}
+                checked={Boolean(revokeCompany[r.id])}
+                onChange={(e) => setRevokeCompany((v) => ({ ...v, [r.id]: e.target.checked }))}
                 className="text-[12px]"
               />
             ) : null}
@@ -174,10 +181,7 @@ export function JobReportsQueue({
               id={`remove-${r.id}`}
               size="sm"
               variant="danger"
-              onClick={() => {
-                setRevokeCompany(false);
-                setRemoving(r.id);
-              }}
+              onClick={() => setRemoving(r.id)}
             >
               Remove job
             </Button>

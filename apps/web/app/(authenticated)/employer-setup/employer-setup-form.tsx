@@ -45,7 +45,6 @@ export function EmployerSetupForm() {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [restoredDraft, setRestoredDraft] = useState(false);
-  const clearDraft = useEmployerSetupDraftStore((s) => s.clear);
   const {
     register,
     handleSubmit,
@@ -58,7 +57,7 @@ export function EmployerSetupForm() {
   });
 
   // Restore on mount, then persist on a debounce. See lib/use-form-draft.ts.
-  useFormDraft({
+  const discardDraft = useFormDraft({
     store: useEmployerSetupDraftStore,
     watch,
     reset,
@@ -71,13 +70,13 @@ export function EmployerSetupForm() {
     start(async () => {
       try {
         unwrap(await createCompanyProfile(values));
-        clearDraft();
+        discardDraft();
         setRestoredDraft(false);
         toast.success('Company created', "Let's post your first job.");
         router.push('/company/jobs');
         router.refresh();
       } catch (err) {
-        const message = errorMessage(err, 'Something went wrong saving your company. Try again.');
+        const message = errorMessage(err);
         setError(message);
         toast.error("Couldn't create your company", message);
       }
@@ -182,8 +181,8 @@ export function EmployerSetupForm() {
             dirty={isDirty || restoredDraft}
             saving={pending}
             onDiscard={() => {
-              clearDraft();
               reset(initialValues);
+              discardDraft();
               setRestoredDraft(false);
             }}
             saveLabel="Create company & continue"

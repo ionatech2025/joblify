@@ -5,7 +5,7 @@ import { Star } from 'lucide-react';
 import { saveSearch } from '@/app/actions/saved-searches';
 import { Button } from '@/app/components/ui/button';
 import { toast } from '@/lib/stores/ui';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 
 export function SaveSearchButton({ query }: { query: string }) {
   const [pending, startTransition] = useTransition();
@@ -20,10 +20,7 @@ export function SaveSearchButton({ query }: { query: string }) {
       } catch (e) {
         // The inline error line is gone: a toast survives the layout shift when
         // results re-render underneath, and carries the recovery hint.
-        toast.error(
-          "Couldn't save this search",
-          e instanceof Error ? e.message : 'Try again in a moment.',
-        );
+        toast.error("Couldn't save this search", errorMessage(e, SERVER_FAULT_SHORT));
       }
     });
   }

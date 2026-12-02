@@ -6,7 +6,7 @@ import { upload } from '@vercel/blob/client';
 import Link from 'next/link';
 import { ArrowLeft, CheckCircle2, FileText, TriangleAlert, Upload } from 'lucide-react';
 import { registerResume, deleteResume, uploadResumeDirect } from '@/app/actions/uploads';
-import { errorMessage, unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 import { Badge } from '@/app/components/ui/badge';
 import { Button, buttonClasses } from '@/app/components/ui/button';
 import { EmptyState } from '@/app/components/ui/empty-state';
@@ -80,11 +80,7 @@ export function ResumeManager({
       // unparsed and reads as a half-failed upload.
       toast.success('Resume uploaded', 'We’re parsing it now; match scores appear shortly.');
     } catch (err) {
-      let message = errorMessage(err, 'Upload failed. Use a PDF or Word (.docx) file under 5MB.');
-      if (message.includes('Vercel Blob') || message.includes('token')) {
-        message =
-          'Upload failed. Please ensure the file is a PDF or Word (.docx) document under 5MB.';
-      }
+      const message = errorMessage(err, SERVER_FAULT_SHORT);
       setError(message);
       toast.error('Upload failed', message);
     } finally {
@@ -111,10 +107,11 @@ export function ResumeManager({
       await deleteResume(id);
       router.refresh();
       toast.success('Resume deleted');
-    } catch {
+    } catch (err) {
+      const message = errorMessage(err, SERVER_FAULT_SHORT);
       setResumes(prev);
-      setError('Could not delete that resume. Try again.');
-      toast.error("Couldn't delete that resume", 'Try again in a moment.');
+      setError(message);
+      toast.error("Couldn't delete that resume", message);
     }
   }
 

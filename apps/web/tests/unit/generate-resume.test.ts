@@ -13,6 +13,7 @@ const m = vi.hoisted(() => {
     }),
     requireRole: vi.fn(),
     profileFindUnique: vi.fn(),
+    resumeCount: vi.fn(),
     resumeCreate: vi.fn(),
     renderToBuffer: vi.fn(),
     putStored: vi.fn(),
@@ -22,7 +23,12 @@ const m = vi.hoisted(() => {
 });
 
 vi.mock('@/lib/auth', () => ({ requireRole: m.requireRole }));
-vi.mock('@/lib/db', () => ({ db: { jobSeekerProfile: { findUnique: m.profileFindUnique } } }));
+vi.mock('@/lib/db', () => ({
+  db: {
+    jobSeekerProfile: { findUnique: m.profileFindUnique },
+    resume: { count: m.resumeCount },
+  },
+}));
 vi.mock('@/lib/audit', () => ({
   withAudit: (_ctx: unknown, _meta: unknown, fn: (tx: unknown) => unknown) =>
     fn({ resume: { create: m.resumeCreate } }),
@@ -55,6 +61,7 @@ beforeEach(() => {
     m.afterCallbacks.push(fn);
   });
   m.runResumeParse.mockResolvedValue(undefined);
+  m.resumeCount.mockResolvedValue(0);
   m.requireRole.mockResolvedValue({
     id: 'seeker1',
     email: 'ada@example.com',
@@ -92,6 +99,17 @@ describe('generateResume', () => {
   it('propagates the auth error for non-seekers', async () => {
     m.requireRole.mockRejectedValue(new Error('FORBIDDEN'));
     await expect(generateResume()).rejects.toThrow();
+    expect(m.renderToBuffer).not.toHaveBeenCalled();
+  });
+
+  // A thrown message is replaced by React's redaction paragraph in production,
+  // so the limit has to come back as a result to be read.
+  it('returns the résumé limit as a reason instead of throwing it', async () => {
+    m.resumeCount.mockResolvedValue(10);
+    await expect(generateResume()).resolves.toEqual({
+      ok: false,
+      error: 'You can keep up to 10 résumés. Delete one to generate another.',
+    });
     expect(m.renderToBuffer).not.toHaveBeenCalled();
   });
 
@@ -133,7 +151,7 @@ describe('generateResume', () => {
     );
     // The storage locator is not handed back to the browser — only the id, which
     // the UI turns into the authenticated download route.
-    expect(result).toEqual({ id: 'resume1' });
+    expect(result).toEqual({ ok: true, data: { id: 'resume1' } });
     // Profile-derived, so it is tagged and ParsedResume-shaped for the embedder.
     expect(created.data.parsedJson).toMatchObject({
       _source: 'profile',

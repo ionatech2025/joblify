@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { unstable_rethrow } from 'next/navigation';
 import { deleteMyAccount } from '@/app/actions/account';
 import { wipeDrafts } from '@/lib/stores/clear-drafts';
 import { Button } from '@/app/components/ui/button';
@@ -24,7 +23,6 @@ export function DeleteForm({ expectedConfirmation }: { expectedConfirmation: str
       try {
         unwrap(await deleteMyAccount(confirmation));
       } catch (err) {
-        unstable_rethrow(err);
         const message = errorMessage(err, 'We could not delete your account. Try again.');
         setError(message);
         toast.error('Delete failed', message);

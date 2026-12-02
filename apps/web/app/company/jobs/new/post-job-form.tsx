@@ -13,7 +13,7 @@ import { usePostJobDraftStore } from '@/lib/stores/post-job-draft';
 import { useFormDraft } from '@/lib/use-form-draft';
 import { useHydrated } from '@/lib/use-hydrated';
 import { toast } from '@/lib/stores/ui';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, unwrap } from '@/lib/action-result';
 
 const initialValues: Partial<PostJobFormValues> = {
   industry: 'TECHNOLOGY',
@@ -38,7 +38,6 @@ export function PostJobForm() {
   // and would report the form as clean. Tracked separately so the dirty bar
   // tells the truth after a reload.
   const [restoredDraft, setRestoredDraft] = useState(false);
-  const clearDraft = usePostJobDraftStore((s) => s.clear);
 
   const {
     register,
@@ -54,7 +53,7 @@ export function PostJobForm() {
   });
 
   // Restore on mount, then persist on a debounce. See lib/use-form-draft.ts.
-  useFormDraft({
+  const discardDraft = useFormDraft({
     store: usePostJobDraftStore,
     watch,
     reset,
@@ -74,12 +73,12 @@ export function PostJobForm() {
     startTransition(async () => {
       try {
         const id = unwrap(await postJob(values));
-        clearDraft();
+        discardDraft();
         setRestoredDraft(false);
         toast.success(values.publish ? 'Job posted' : 'Draft saved');
         router.push(`/company/jobs/${id}/edit?just_posted=1`);
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to post job.';
+        const message = errorMessage(err);
         setError(message);
         toast.error("Couldn't post job", message);
       }
@@ -88,8 +87,8 @@ export function PostJobForm() {
 
   function onDiscard() {
     if (!window.confirm('Discard this draft? The fields will be emptied.')) return;
-    clearDraft();
     reset(initialValues as PostJobFormValues);
+    discardDraft();
     setRestoredDraft(false);
   }
 

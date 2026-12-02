@@ -36,6 +36,7 @@ export function useFocusAfterRender(): (elementId: string) => void {
 export function ReasonForm({
   label,
   hint,
+  initial = '',
   submitLabel,
   onSubmit,
   onCancel,
@@ -43,6 +44,8 @@ export function ReasonForm({
 }: {
   label: string;
   hint: string;
+  /** The reason typed for a decision that failed, so it is not typed twice. */
+  initial?: string;
   submitLabel: string;
   onSubmit: (reason: string) => void;
   onCancel: () => void;
@@ -50,7 +53,7 @@ export function ReasonForm({
   children?: ReactNode;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  const [reason, setReason] = useState('');
+  const [reason, setReason] = useState(initial);
   const [error, setError] = useState<string | undefined>();
   useEffect(() => ref.current?.focus(), []);
 

@@ -8,7 +8,7 @@ import { Button } from '@/app/components/ui/button';
 import { EmptyState } from '@/app/components/ui/empty-state';
 import { ListView, type ListColumn } from '@/app/components/console/list-view';
 import { TimeStamp } from '@/app/components/ui/timestamp';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, unwrap } from '@/lib/action-result';
 import { toast } from '@/lib/stores/ui';
 import { focusAfterRemoving, ReasonForm, useFocusAfterRender } from './decision';
 
@@ -32,6 +32,7 @@ export function VerifiedCompanies({
 }) {
   const [rows, setRows] = useState(initial);
   const [revoking, setRevoking] = useState<string | null>(null);
+  const [keptReasons, setKeptReasons] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const focus = useFocusAfterRender();
@@ -50,8 +51,11 @@ export function VerifiedCompanies({
           'Its jobs were taken down and their applicants warned.',
         );
       } catch (err) {
+        const message = errorMessage(err);
         setRows(prev);
-        const message = err instanceof Error ? err.message : 'Action failed.';
+        setKeptReasons((k) => ({ ...k, [company.id]: reason }));
+        // Not over a reason form the admin has opened on another row since.
+        setRevoking((open) => open ?? company.id);
         setError(message);
         toast.error(`Couldn't revoke ${company.companyName}`, message);
       }
@@ -109,6 +113,7 @@ export function VerifiedCompanies({
         revoking === c.id ? (
           <ReasonForm
             label={`Reason for revoking ${c.companyName}`}
+            initial={keptReasons[c.id]}
             hint="The company reads this. Its published jobs come down and their applicants are warned."
             submitLabel="Revoke"
             onSubmit={(reason) => revoke(c, reason)}

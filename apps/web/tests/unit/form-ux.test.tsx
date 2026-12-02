@@ -154,6 +154,32 @@ describe('ApplyForm', () => {
     expect(alert.textContent).toMatch(/submit again/i);
   });
 
+  it('lets an expired session go to sign-in instead of saying the application was not sent', async () => {
+    class Boundary extends Component<{ children: ReactNode }, { caught: boolean }> {
+      state = { caught: false };
+      static getDerivedStateFromError() {
+        return { caught: true };
+      }
+      render() {
+        return this.state.caught ? <p>navigated away</p> : this.props.children;
+      }
+    }
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    submit.mockRejectedValue(
+      Object.assign(new Error('NEXT_REDIRECT'), { digest: 'NEXT_REDIRECT;push;/sign-in;307;' }),
+    );
+    render(
+      <Boundary>
+        <ApplyForm {...props} />
+      </Boundary>,
+    );
+    await submitFilled(user);
+
+    await screen.findByText('navigated away');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('tells a retry that finds the application it was received, and links to it', async () => {
     const user = userEvent.setup();
     submit.mockResolvedValue({ ok: true, data: 'already-applied' });
@@ -422,7 +448,8 @@ describe('EmployerSetupForm', () => {
     );
     await user.click(screen.getByRole('button', { name: /create company/i }));
     const alert = await screen.findByRole('alert', {}, { timeout: 10_000 });
-    expect(alert.textContent).toBe('Something went wrong saving your company. Try again.');
+    expect(alert.textContent).not.toContain('Server Components');
+    expect(alert.textContent).toMatch(/still here, so try again/);
   }, 30_000);
 
   it("shows the server's own reason when creating fails", async () => {
@@ -507,7 +534,8 @@ describe('CompanySettingsForm verification states', () => {
     await user.type(screen.getByRole('textbox', { name: 'Contact person' }), 'Grace');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     const alert = await screen.findByRole('alert', {}, { timeout: 10_000 });
-    expect(alert.textContent).toBe('Something went wrong saving your company. Try again.');
+    expect(alert.textContent).not.toContain('Server Components');
+    expect(alert.textContent).toMatch(/still here, so try again/);
   }, 30_000);
 });
 

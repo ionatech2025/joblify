@@ -7,7 +7,7 @@ import { Button } from '@/app/components/ui/button';
 import { EmptyState } from '@/app/components/ui/empty-state';
 import { ListView, type ListColumn } from '@/app/components/console/list-view';
 import { toast } from '@/lib/stores/ui';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 import { TimeStamp } from '@/app/components/ui/timestamp';
 import { companySizeLabel, industryLabel } from '@/lib/ui/status';
 import type { CompanyDecision } from '@/lib/email/company-emails';
@@ -41,6 +41,7 @@ export function VerificationQueue({
 }) {
   const [rows, setRows] = useState(initial);
   const [rejecting, setRejecting] = useState<string | null>(null);
+  const [keptReasons, setKeptReasons] = useState<Record<string, string>>({});
   const [, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const focus = useFocusAfterRender();
@@ -61,8 +62,14 @@ export function VerificationQueue({
           toast.success(`${name} rejected`, 'They have been emailed the reason.');
         }
       } catch (err) {
+        const rejected = decision.status === 'REJECTED' ? decision.reason : null;
+        const message = errorMessage(err, rejected ? SERVER_FAULT : SERVER_FAULT_SHORT);
         setRows(prev);
-        const message = err instanceof Error ? err.message : 'Action failed.';
+        if (rejected) {
+          setKeptReasons((k) => ({ ...k, [company.id]: rejected }));
+          // Not over a reason form the admin has opened on another row since.
+          setRejecting((open) => open ?? company.id);
+        }
         setError(message);
         toast.error(`Couldn't update ${name}`, message);
       }
@@ -113,6 +120,7 @@ export function VerificationQueue({
         rejecting === c.id ? (
           <ReasonForm
             label={`Reason for rejecting ${c.companyName}`}
+            initial={keptReasons[c.id]}
             hint="The company sees this and uses it to fix their details."
             submitLabel="Reject"
             onSubmit={(reason) => decide(c, { status: 'REJECTED', reason })}

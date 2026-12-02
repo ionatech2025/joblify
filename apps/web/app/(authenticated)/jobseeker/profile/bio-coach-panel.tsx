@@ -3,6 +3,7 @@
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
 import { useState } from 'react';
+import Link from 'next/link';
 import { MessageSquareText, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Button, IconButton } from '@/app/components/ui/button';
@@ -10,6 +11,8 @@ import { EmptyState } from '@/app/components/ui/empty-state';
 import { Input } from '@/app/components/ui/form';
 import { useProfileDraftStore } from '@/lib/stores/profile-draft';
 import { useOwnsDrafts } from '@/lib/use-form-draft';
+
+const SIGN_IN_AGAIN = `/sign-in?redirect_url=${encodeURIComponent('/jobseeker/profile')}`;
 
 // The heavy half of the bio coach: everything that needs the AI SDK. Split out
 // of bio-coach.tsx so `@ai-sdk/react` + `ai` (83 KB gzip, measured) live in
@@ -34,6 +37,9 @@ export function BioCoachPanel({
   });
 
   const streaming = status === 'streaming' || status === 'submitted';
+  // useChat gives no status code: a failed response's body becomes the message,
+  // and the route answers a lapsed session with { error: 'unauthenticated' }.
+  const signedOut = error?.message.includes('"unauthenticated"') ?? false;
 
   return (
     <section className="rounded-card border-border bg-brand-subtle shadow-soft mt-4 border p-4">
@@ -86,7 +92,15 @@ export function BioCoachPanel({
 
       {/* The route rate-limits and the Gateway can fail; without this the
           "thinking…" line just disappears and the user is left with silence. */}
-      {error ? (
+      {signedOut ? (
+        <p role="alert" className="text-danger m-0 mb-3 text-sm">
+          Your session has ended.{' '}
+          <Link href={SIGN_IN_AGAIN} className="underline">
+            Sign in again
+          </Link>{' '}
+          to keep using the coach.
+        </p>
+      ) : error ? (
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <p role="alert" className="text-danger m-0 text-sm">
             The coach couldn&apos;t respond. It may be busy — try again in a moment.

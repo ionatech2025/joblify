@@ -15,7 +15,7 @@ import { useHydrated } from '@/lib/use-hydrated';
 import { savedValuesVersion, useFormDraft } from '@/lib/use-form-draft';
 import { editJobDraftStore } from '@/lib/stores/edit-job-draft';
 import { toast } from '@/lib/stores/ui';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 
 export function EditJobForm({
   jobId,
@@ -82,7 +82,7 @@ export function EditJobForm({
         toast.success('Job post deleted');
         router.push('/company/jobs');
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to delete job post.';
+        const message = errorMessage(err, SERVER_FAULT_SHORT);
         setError(message);
         toast.error("Couldn't delete job post", message);
       }
@@ -102,7 +102,7 @@ export function EditJobForm({
         router.refresh();
         toast.success('Job post updated');
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to save changes.';
+        const message = errorMessage(err);
         setError(message);
         toast.error("Couldn't save changes", message);
       }

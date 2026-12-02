@@ -19,6 +19,7 @@ import { useProfileDraftStore } from '@/lib/stores/profile-draft';
 import { useFormDraft } from '@/lib/use-form-draft';
 import { useHydrated } from '@/lib/use-hydrated';
 import { toast } from '@/lib/stores/ui';
+import { errorMessage } from '@/lib/action-result';
 
 export type ProfileFormValues = z.infer<typeof StrictProfileSchema>;
 
@@ -37,9 +38,6 @@ export function ProfileForm({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [restoredDraft, setRestoredDraft] = useState(false);
-  // Selectors, not the whole store: a bare useProfileDraftStore() subscribes
-  // the form to its own writes and re-renders it on every keystroke.
-  const clearDraft = useProfileDraftStore((s) => s.clear);
 
   const {
     register,
@@ -65,7 +63,7 @@ export function ProfileForm({
     : allSkills.length;
 
   // Restore on mount, then persist on a debounce. See lib/use-form-draft.ts.
-  useFormDraft({
+  const discardDraft = useFormDraft({
     store: useProfileDraftStore,
     watch,
     reset,
@@ -81,16 +79,12 @@ export function ProfileForm({
       try {
         await saveProfile(values);
         setSaved(true);
-        clearDraft();
-        setRestoredDraft(false);
         reset(values);
+        discardDraft();
+        setRestoredDraft(false);
         toast.success('Profile updated successfully');
       } catch (err) {
-        let message = err instanceof Error ? err.message : 'Save failed.';
-        if (message.includes('Server Components render') || message.includes('digest')) {
-          message =
-            'Please check that all required fields (Bio, Education, and Skills) are filled in properly.';
-        }
+        const message = errorMessage(err);
         setError(message);
         toast.error("Couldn't save your profile", message);
       }
@@ -349,8 +343,8 @@ export function ProfileForm({
             dirty={isDirty || restoredDraft}
             saving={isPending}
             onDiscard={() => {
-              clearDraft();
               reset(initial);
+              discardDraft();
               setRestoredDraft(false);
             }}
             saveLabel="Save profile"

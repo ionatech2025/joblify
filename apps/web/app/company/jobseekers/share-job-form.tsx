@@ -5,7 +5,7 @@ import { shareJobWithJobseeker } from '@/app/actions/share-job';
 import { Button } from '@/app/components/ui/button';
 import { Select } from '@/app/components/ui/form';
 import { toast } from '@/lib/stores/ui';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 
 export function ShareJobForm({
   jobSeekerUserId,
@@ -25,7 +25,7 @@ export function ShareJobForm({
         toast.success('Job shared');
         setJobPostId('');
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Something went wrong.';
+        const message = errorMessage(err, SERVER_FAULT_SHORT);
         toast.error("Couldn't share the job", message);
       }
     });
