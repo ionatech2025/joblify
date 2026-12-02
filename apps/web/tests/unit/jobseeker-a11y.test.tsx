@@ -68,7 +68,6 @@ function application(id: string, jobTitle: string): ApplicationListItem {
   return {
     id,
     jobPostId: `job_${id}`,
-    slug: `job-${id}`,
     jobTitle,
     companyName: 'Acme',
     status: 'SUBMITTED',

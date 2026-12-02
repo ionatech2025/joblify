@@ -291,7 +291,6 @@ const cases: Case[] = [
             {
               id: 'app_1',
               jobPostId: 'job_1',
-              slug: 'backend',
               jobTitle: 'Backend Engineer',
               companyName: 'Acme',
               status: 'SUBMITTED',

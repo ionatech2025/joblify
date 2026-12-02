@@ -4,8 +4,7 @@ import { db } from '@/lib/db';
 import { requireRole } from '@/lib/auth';
 import { ApplicationsList } from './applications-list';
 import { RecentlyViewed } from '../recently-viewed';
-import type { ApplicationListItem } from '@/lib/query/applications';
-import { APPLICATIONS_PAGE_CAP } from '@/lib/query/client';
+import { listApplications, parseStatusFilter } from '@/lib/applications/list';
 import { ConsoleWidth } from '@/app/components/console/shell';
 import { Breadcrumb, ControlPanel } from '@/app/components/console/control-panel';
 import { FacetChips, type Facet } from '@/app/components/console/search-view';
@@ -26,9 +25,7 @@ export default async function JobseekerApplicationsPage({
   const emailPaused = Boolean(user.emailSuppressedAt);
   const sp = await searchParams;
   const href = makeHref(PATH, sp);
-  const status = APPLICATION_STAGES.some((s) => s.status === sp.status)
-    ? (sp.status as string)
-    : undefined;
+  const status = parseStatusFilter(sp.status);
 
   // JOB_UC_09.0: real-time application tracking is a premium feature. Every
   // account defaults to PRO today, so this renders the list for everyone —
@@ -50,35 +47,21 @@ export default async function JobseekerApplicationsPage({
     );
   }
 
-  const [rows, total] = await Promise.all([
-    db.jobApplication.findMany({
+  const [initialData, byStatus] = await Promise.all([
+    listApplications(user.id, status),
+    // Over the whole history, not the loaded page: the menu offers an older
+    // interview too, and the list can say "50 of 137" rather than truncating
+    // at the cap with nothing on screen admitting it.
+    db.jobApplication.groupBy({
+      by: ['status'],
       where: { jobSeekerId: user.id },
-      orderBy: { appliedAt: 'desc' },
-      include: {
-        jobPost: { include: { company: { include: { companyProfile: true } } } },
-      },
-      take: APPLICATIONS_PAGE_CAP,
+      _count: { _all: true },
     }),
-    // Counted separately so the list can say "50 of 137" rather than
-    // truncating at the cap with nothing on screen admitting it.
-    db.jobApplication.count({ where: { jobSeekerId: user.id } }),
   ]);
-
-  const initialData: ApplicationListItem[] = rows.map((r) => ({
-    id: r.id,
-    jobPostId: r.jobPostId,
-    slug: r.jobPost.slug,
-    jobTitle: r.jobPost.title,
-    companyName: r.jobPost.company.companyProfile?.companyName ?? 'Company',
-    status: r.status,
-    appliedAt: r.appliedAt.toISOString(),
-    matchScore: r.matchScore,
-  }));
-
-  // Counts come off the loaded page, which is what the list filters over, so
-  // the menu can never offer a status that would yield an empty view.
-  const counts = new Map<string, number>();
-  for (const a of initialData) counts.set(a.status, (counts.get(a.status) ?? 0) + 1);
+  const counts = new Map(byStatus.map((g) => [g.status, g._count._all]));
+  const total = status
+    ? (counts.get(status) ?? 0)
+    : byStatus.reduce((n, g) => n + g._count._all, 0);
 
   const facets: Facet[] = status
     ? [
@@ -104,7 +87,7 @@ export default async function JobseekerApplicationsPage({
                 {
                   items: APPLICATION_STAGES.filter((s) => (counts.get(s.status) ?? 0) > 0).map(
                     (s) => ({
-                      label: `${s.label} (${counts.get(s.status)})`,
+                      label: `${applicationStatusLabel(s.status)} (${counts.get(s.status)})`,
                       href: href({ status: status === s.status ? null : s.status }),
                       active: status === s.status,
                     }),
@@ -150,11 +133,12 @@ export default async function JobseekerApplicationsPage({
             You already applied to that job. Its status is in the list below.
           </p>
         )}
-        {/* ApplicationsList reads useSearchParams() for the status filter the
-            control panel above writes, so it needs a Suspense ancestor. */}
-        <Suspense fallback={null}>
-          <ApplicationsList userId={user.id} initialData={initialData} total={total} />
-        </Suspense>
+        <ApplicationsList
+          userId={user.id}
+          status={status}
+          initialData={initialData}
+          total={total}
+        />
         <Suspense fallback={null}>
           <RecentlyViewed userId={user.id} />
         </Suspense>
