@@ -10,7 +10,8 @@
   held a seat or posted a thread, moves their own messages into it under the same id, and copies
   each company message into the threads of the candidates who could read it. Chat notifications
   gain the reader's thread id. The migration runs it once, and deploy 2 runs it again for whatever
-  the old code writes in between. A rerun adds nothing. See `docs/DATABASE.md`, Private chat
+  the old code writes in between, including candidates who leave a room in that time, who are
+  marked as left. A rerun adds nothing. See `docs/DATABASE.md`, Private chat
   threads, and `docs/adr/ADR-0001-private-chat-threads.md`.
 
 ## 2026-12-02 — A page for each application

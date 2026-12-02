@@ -66,8 +66,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS "notifications_unread_chat_thread_unique"
 -- before the legacy tables are dropped, because code built before the switch
 -- keeps writing to the rooms until then. It never updates or deletes a thread
 -- or a thread message, and the sort keys only move forward, so it can run
--- beside live thread traffic.
-CREATE OR REPLACE FUNCTION chat_threads_backfill()
+-- beside live thread traffic. The one exception is step 1b, which marks
+-- candidates who left a room after an earlier run.
+--
+-- Seats tell the truth only while room-era code serves: once thread code
+-- serves, nothing writes seats, and every new thread has none. The contract
+-- run must pass reconcile_departures => false, or it would mark every new
+-- thread without messages as left.
+CREATE OR REPLACE FUNCTION chat_threads_backfill(reconcile_departures boolean DEFAULT true)
 RETURNS TABLE (threads_added integer, copies_added integer, unplaced integer)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -94,6 +100,30 @@ BEGIN
     LEFT JOIN job_applications ja ON ja."jobPostId" = a."jobPostId" AND ja."jobSeekerId" = x.uid
   ON CONFLICT ("chatAreaId", "candidateId") DO NOTHING;
   GET DIAGNOSTICS threads_added = ROW_COUNT;
+
+  -- 1b. A candidate with a thread but no seat, whose stage still allows chat,
+  --     left the room after an earlier run (room-era leaving deletes only the
+  --     seat). Without this their thread would open to the company again. A
+  --     seat deleted by rejection or withdrawal is left alone, because the
+  --     stage already closes the thread. So is a thread that thread code has
+  --     written to (a row that is no copy of a room message).
+  IF reconcile_departures THEN
+    UPDATE chat_threads t
+       SET "candidateLeftAt" = now()
+      FROM chat_areas a
+     WHERE a.id = t."chatAreaId"
+       AND t."candidateLeftAt" IS NULL
+       AND NOT EXISTS (SELECT 1 FROM chat_participants p
+                        WHERE p."chatAreaId" = t."chatAreaId" AND p."userId" = t."candidateId")
+       AND (a.kind = 'VIRTUAL_INTERN'
+            OR EXISTS (SELECT 1 FROM job_applications ja
+                        WHERE ja."jobPostId" = a."jobPostId" AND ja."jobSeekerId" = t."candidateId"
+                          AND ja.status::text IN ('SHORTLISTED', 'INTERVIEW_SCHEDULED', 'OFFER_EXTENDED', 'HIRED')))
+       AND NOT EXISTS (SELECT 1 FROM chat_thread_messages c
+                        WHERE c."threadId" = t.id
+                          AND NOT EXISTS (SELECT 1 FROM chat_messages m
+                                           WHERE m.id = coalesce(c."broadcastId", c.id)));
+  END IF;
 
   -- 2. A candidate's own messages move into their thread under the same id.
   INSERT INTO chat_thread_messages (id, "threadId", "senderId", kind, body, "attachmentUrl", "createdAt")

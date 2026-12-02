@@ -281,6 +281,28 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
     );
   });
 
+  it('marks a candidate who left the room after a run as left, but not one rejected', async () => {
+    const leftOf = async () =>
+      Object.fromEntries((await threads()).map((t) => [t.candidate, t.left]));
+    // The room-era leave and reject actions delete the seat; reject also sets the status.
+    await db.$executeRaw`
+      DELETE FROM chat_participants
+       WHERE ("chatAreaId", "userId") IN ((${L.roomR}::uuid, ${L.ben}::uuid), (${L.roomV}::uuid, ${L.ivy}::uuid),
+                                          (${L.roomX}::uuid, ${L.kim}::uuid), (${L.roomR}::uuid, ${L.ann}::uuid))`;
+
+    await db.$queryRaw`SELECT * FROM chat_threads_backfill(reconcile_departures => false)`;
+    expect(await leftOf()).toMatchObject({ [L.ben]: false, [L.ivy]: false });
+
+    await db.$queryRaw`SELECT * FROM chat_threads_backfill()`;
+    expect(await leftOf()).toMatchObject({
+      [L.ben]: true,
+      [L.ivy]: true,
+      [L.kim]: false,
+      // Thread code already wrote to Ann: a missing seat no longer says anything about her.
+      [L.ann]: false,
+    });
+  });
+
   it('never puts a message in a thread unless one of its two parties sent it', async () => {
     expect(await invariantBreaches()).toBe(0);
   });

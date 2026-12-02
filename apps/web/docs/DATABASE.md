@@ -318,13 +318,17 @@ run migrations) and new code never share a table:
 
 `chat_threads_backfill()` returns `(threads_added, copies_added, unplaced)`. It creates a thread
 for every candidate who holds a seat or ever posted in a room. A candidate who posted and has no
-seat, but whose stage still allows chat, gets `candidateLeftAt`. It moves each candidate message
+seat, but whose stage still allows chat, gets `candidateLeftAt`, and so does an existing thread
+whose candidate has since lost their seat that way (room-era leaving deletes only the seat), unless
+thread code has written to it. A seat lost to rejection or withdrawal marks nothing, because the
+stage closes the thread. Seats are true only while room-era code serves, so the deploy 3 run must
+call `chat_threads_backfill(reconcile_departures => false)`. It moves each candidate message
 into its thread under the same id, and copies each company message into every thread whose
 candidate could read it: seated, or posted after it. It moves the sort keys forward, rewrites chat
 notifications to carry the reader's `chatThreadId` and `areaId`, and drops `chatAreaId` from a chat
 notification whose reader has no thread there. `unplaced` counts room messages with no copy in any
-thread: company posts nobody left can be shown, which deploy 3 deletes. A rerun adds nothing, and
-no run updates or deletes a thread or a thread message.
+thread: company posts nobody left can be shown, which deploy 3 deletes. A rerun adds nothing. No
+run deletes anything, and the only update to a thread besides its sort keys is marking a departure.
 
 Each migration starts with `SET LOCAL lock_timeout = '5s'`. Prisma runs a migration file as one
 transaction, so a deploy that cannot get its locks fails without leaving partial work. Recover with
