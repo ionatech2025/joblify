@@ -40,6 +40,31 @@ describe('ExportButton', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  it.each([
+    ['a dropped connection', () => Promise.reject(new TypeError('Failed to fetch')), /connection/i],
+    [
+      'a server fault',
+      async () => Response.json({ error: 'export failed' }, { status: 500 }),
+      /on our side/i,
+    ],
+    [
+      'the daily limit',
+      async () => Response.json({ error: 'rate-limited' }, { status: 429 }),
+      /twice a day/i,
+    ],
+  ])('explains %s in plain words', async (_name, answer, expected) => {
+    vi.stubGlobal('fetch', vi.fn(answer));
+    render(<ExportButton />);
+    await userEvent.click(screen.getByRole('button', { name: /request data export/i }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(expected);
+    for (const raw of ['Failed to fetch', 'export failed', 'rate-limited', 'Failed: ']) {
+      expect(document.body.textContent).not.toContain(raw);
+    }
+    expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
   it('downloads the file for a signed-in person', async () => {
     vi.stubGlobal(
       'fetch',

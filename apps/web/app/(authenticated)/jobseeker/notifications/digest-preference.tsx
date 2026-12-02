@@ -2,7 +2,7 @@
 
 import { useId, useState, useTransition } from 'react';
 import { setDigestOptIn } from '@/app/actions/email-preferences';
-import { unwrap } from '@/lib/action-result';
+import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 import { toast } from '@/lib/stores/ui';
 
 /**
@@ -33,10 +33,7 @@ export function DigestPreference({
         toast.success(next ? 'Daily digest turned on' : 'Daily digest turned off');
       } catch (err) {
         setOptIn(previous);
-        toast.error(
-          "Couldn't update your email preference",
-          err instanceof Error ? err.message : 'Please try again.',
-        );
+        toast.error("Couldn't update your email preference", errorMessage(err, SERVER_FAULT_SHORT));
       }
     });
   }

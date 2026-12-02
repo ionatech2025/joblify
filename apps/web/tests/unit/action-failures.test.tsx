@@ -30,6 +30,7 @@ import { UnsubscribeButton } from '@/app/(authenticated)/jobseeker/subscriptions
 import { ResumeManager } from '@/app/(authenticated)/jobseeker/resumes/resume-manager';
 import { ApplicationsList } from '@/app/(authenticated)/jobseeker/applications/applications-list';
 import { WithdrawButton } from '@/app/(authenticated)/jobseeker/applications/[id]/withdraw-button';
+import { DigestPreference } from '@/app/(authenticated)/jobseeker/notifications/digest-preference';
 import { ChatAreaButton } from '@/app/company/chats/chat-area-button';
 import { AddParticipantButton } from '@/app/company/chats/[id]/add-participant-button';
 import { InviteButtons } from '@/app/company/jobseekers/invite-buttons';
@@ -53,6 +54,7 @@ const m = vi.hoisted(() => ({
   inviteJobseeker: vi.fn(),
   deleteResume: vi.fn(),
   withdrawApplication: vi.fn(),
+  setDigestOptIn: vi.fn(),
   openVirtualInternChatArea: vi.fn(),
   addChatParticipant: vi.fn(),
   shareJobWithJobseeker: vi.fn(),
@@ -85,6 +87,7 @@ vi.mock('@/app/actions/uploads', () => ({
   uploadResumeDirect: vi.fn(),
 }));
 vi.mock('@/app/actions/apply', () => ({ withdrawApplication: m.withdrawApplication }));
+vi.mock('@/app/actions/email-preferences', () => ({ setDigestOptIn: m.setDigestOptIn }));
 vi.mock('@/app/actions/chat', () => ({
   openVirtualInternChatArea: m.openVirtualInternChatArea,
   openJobChatArea: vi.fn(),
@@ -115,14 +118,16 @@ vi.mock('next/navigation', async (importOriginal) => ({
 const REDACTED_PARAGRAPH =
   'An error occurred in the Server Components render. The specific message is omitted in production builds to avoid leaking sensitive details. A digest property is included on this error instance which may provide additional details about the nature of the error.';
 
+const DIGEST = '2817380120';
 const failures = {
-  fault: () => Object.assign(new Error(REDACTED_PARAGRAPH), { digest: '2817380120' }),
+  fault: () => Object.assign(new Error(REDACTED_PARAGRAPH), { digest: DIGEST }),
   connection: () => new TypeError('Failed to fetch'),
   redirect: () =>
     Object.assign(new Error('NEXT_REDIRECT'), { digest: 'NEXT_REDIRECT;push;/sign-in;307;' }),
 };
 const REASON = 'A reason only the server knows.';
-const NEVER_SHOWN = ['Server Components', 'NEXT_REDIRECT', 'Failed to fetch', 'digest'];
+// The digest value, not the word: the digest toggle's own label says "digest".
+const NEVER_SHOWN = ['Server Components', 'NEXT_REDIRECT', 'Failed to fetch', DIGEST];
 
 class Boundary extends Component<{ children: ReactNode }, { caught: boolean }> {
   state = { caught: false };
@@ -319,6 +324,13 @@ const cases: Case[] = [
       </QueryClientProvider>
     ),
     run: click('Withdraw application'),
+  },
+  {
+    name: 'switch the daily digest',
+    action: m.setDigestOptIn,
+    returns: true,
+    ui: () => <DigestPreference initialOptIn={false} addressSuppressed={false} />,
+    run: (user) => user.click(screen.getByRole('checkbox', { name: /daily digest/i })),
   },
   {
     name: 'create a chat area',
