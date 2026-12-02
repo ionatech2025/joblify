@@ -31,7 +31,13 @@ type Job = {
   chatArea: { id: string } | null;
 };
 
-const m = vi.hoisted(() => ({ rows: [] as unknown[], job: {} as unknown }));
+type Report = { jobPostId: string; status: 'OPEN' | 'ACTIONED' | 'DISMISSED' };
+
+const m = vi.hoisted(() => ({
+  rows: [] as unknown[],
+  job: {} as unknown,
+  reports: [] as unknown[],
+}));
 
 vi.mock('@/lib/auth', () => ({ requireRole: vi.fn(async () => ({ id: 'company-1' })) }));
 vi.mock('@/lib/db', () => ({
@@ -44,6 +50,7 @@ vi.mock('@/lib/db', () => ({
       count: vi.fn((args) => fakeModel(m.rows as Row[]).count(args)),
       findMany: vi.fn((args) => fakeModel(m.rows as Row[]).findMany(args)),
     },
+    jobReport: { count: vi.fn((args) => fakeModel(m.reports as Report[]).count(args)) },
   },
 }));
 vi.mock('next/navigation', () => ({
@@ -126,6 +133,7 @@ function job(over: Partial<Job> = {}): Job {
 }
 
 beforeEach(() => {
+  m.reports = [];
   m.job = job();
   m.rows = [row('a', 'Ada'), row('b', 'Gone', { deletedAt: new Date('2026-11-28T00:00:00Z') })];
 });
@@ -146,6 +154,29 @@ describe('/company/applicants/[jobId]', () => {
     expect(out).toContain('data-read-only="yes"');
     expect(out).toMatch(/deleted, so its applicants are read-only/);
     expect(out).not.toContain('href="/company/jobs/job-1/edit"');
+  });
+
+  it('shows a job an admin removed after a report only as its number of applications', async () => {
+    m.job = job({ status: 'ARCHIVED', deletedAt: new Date('2026-11-28T00:00:00Z') });
+    m.reports = [{ jobPostId: 'job-1', status: 'ACTIONED' }];
+    m.rows = [row('a', 'Ada', { status: 'REJECTED' }), row('c', 'Cy', { status: 'HIRED' })];
+    const out = await board();
+    expect(out).toMatch(/removed after a report was reviewed/);
+    expect(out).toMatch(/2 people applied/);
+    expect(out).not.toContain('Ada');
+    expect(out).not.toContain('cy@x.test');
+  });
+
+  it('keeps the board of a deleted job whose own report was dismissed', async () => {
+    m.job = job({ status: 'ARCHIVED', deletedAt: new Date('2026-11-28T00:00:00Z') });
+    m.reports = [
+      { jobPostId: 'job-1', status: 'DISMISSED' },
+      { jobPostId: 'job-2', status: 'ACTIONED' },
+    ];
+    m.rows = [row('a', 'Ada', { status: 'REJECTED' })];
+    const out = await board();
+    expect(out).toContain('Ada ada@x.test');
+    expect(out).toMatch(/deleted, so its applicants are read-only/);
   });
 
   it("shows an archived job's applicants read-only", async () => {

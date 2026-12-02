@@ -9,7 +9,18 @@ type Where = Record<string, unknown>;
 type Direction = 'asc' | 'desc';
 type OrderBy = Record<string, Direction | { sort: Direction; nulls?: 'first' | 'last' }>;
 
-const SCALAR_OPS = new Set(['equals', 'contains', 'mode', 'gt', 'gte', 'lt', 'lte', 'in', 'notIn']);
+const SCALAR_OPS = new Set([
+  'equals',
+  'not',
+  'contains',
+  'mode',
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'in',
+  'notIn',
+]);
 
 const plain = (v: unknown) => (v instanceof Date ? v.getTime() : v) as number | string;
 
@@ -19,6 +30,8 @@ function compareScalar(value: unknown, op: string, arg: unknown, insensitive: bo
   switch (op) {
     case 'equals':
       return x === a;
+    case 'not':
+      return x !== a;
     case 'contains':
       return insensitive
         ? String(x).toLowerCase().includes(String(a).toLowerCase())
@@ -53,6 +66,8 @@ export function matches(row: unknown, where: Where): boolean {
       return value != null && plain(value) === plain(cond);
     }
     const c = cond as Where;
+    if ('none' in c)
+      return !((value ?? []) as unknown[]).some((item) => matches(item, c.none as Where));
     if (!Object.keys(c).some((k) => SCALAR_OPS.has(k))) return matches(value, c);
     if (value == null) return false;
     return Object.entries(c).every(

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-02 — Owner decisions: applicant privacy, Uganda data protection, sessions
+
+- **A removed job hides its applicants:** when an admin removes a job after a report, the company's
+  applicants page shows only the job and how many people applied. Names, emails, cover letters and
+  résumés are no longer shown, and the résumé route returns 404 for a résumé that reached the
+  company only through that job. A job the company deleted itself keeps its read-only board.
+
 ## 2026-12-02 — What a form says when it fails
 
 - **One error mapper:** every form and button that calls a Server Action reads a failure through

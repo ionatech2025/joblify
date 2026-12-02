@@ -1,4 +1,5 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { matches } from './helpers/fake-prisma';
 
 // Who may read a résumé. A storage URL opens nothing (private store); this
 // route is where the decision is made, so every denial path is tested.
@@ -10,6 +11,7 @@ const m = vi.hoisted(() => ({
   appFindFirst: vi.fn(),
   openBlobStream: vi.fn(),
   readBlobBytes: vi.fn(),
+  applications: [] as unknown[],
 }));
 
 vi.mock('@/lib/auth', () => ({ currentUser: m.currentUser }));
@@ -46,11 +48,28 @@ const RESUME = {
   user: { deletedAt: null as Date | null },
 };
 
+const COMPANY = { id: 'company-1', userType: 'COMPANY' };
+const DELETED_AT = new Date('2026-11-28T00:00:00Z');
+
+function application(
+  jobPost: { id?: string; deletedAt?: Date | null; reports?: Array<{ status: string }> } = {},
+) {
+  return {
+    id: `app-${jobPost.id ?? 'job-1'}`,
+    resumeId: RID,
+    status: 'SUBMITTED',
+    jobPost: { companyId: COMPANY.id, deletedAt: null, reports: [], ...jobPost },
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   m.limit.mockResolvedValue({ success: true });
   m.resumeFindUnique.mockResolvedValue({ ...RESUME });
-  m.appFindFirst.mockResolvedValue(null);
+  m.applications = [];
+  m.appFindFirst.mockImplementation(
+    async ({ where }) => m.applications.find((a) => matches(a, where)) ?? null,
+  );
   m.openBlobStream.mockResolvedValue({
     stream: new ReadableStream({
       start(c) {
@@ -88,33 +107,53 @@ describe('GET /api/v1/resumes/[id]/file', () => {
   });
 
   it('serves a company that received it with a live application', async () => {
-    m.currentUser.mockResolvedValue({ id: 'company-1', userType: 'COMPANY' });
-    m.appFindFirst.mockResolvedValue({ id: 'app-1' });
+    m.currentUser.mockResolvedValue(COMPANY);
+    m.applications = [application()];
     expect((await GET(req(), params)).status).toBe(200);
-    expect(m.appFindFirst).toHaveBeenCalledWith({
-      where: {
-        resumeId: RID,
-        status: { not: 'WITHDRAWN' },
-        jobPost: { companyId: 'company-1' },
-      },
-      select: { id: true },
-    });
+  });
+
+  it('404s the company once the candidate withdrew that application', async () => {
+    m.currentUser.mockResolvedValue(COMPANY);
+    m.applications = [{ ...application(), status: 'WITHDRAWN' }];
+    expect((await GET(req(), params)).status).toBe(404);
+  });
+
+  it.each([
+    ['a job the company deleted itself', application({ deletedAt: DELETED_AT })],
+    ['a job whose report was dismissed', application({ reports: [{ status: 'DISMISSED' }] })],
+  ])('still serves the company a résumé sent to %s', async (_label, sent) => {
+    m.currentUser.mockResolvedValue(COMPANY);
+    m.applications = [sent];
+    expect((await GET(req(), params)).status).toBe(200);
+  });
+
+  it('404s the company once an admin removed the job after a report', async () => {
+    m.currentUser.mockResolvedValue(COMPANY);
+    m.applications = [application({ deletedAt: DELETED_AT, reports: [{ status: 'ACTIONED' }] })];
+    expect((await GET(req(), params)).status).toBe(404);
+    expect(m.openBlobStream).not.toHaveBeenCalled();
+  });
+
+  it('still serves it through the same candidate applying to another of its jobs', async () => {
+    m.currentUser.mockResolvedValue(COMPANY);
+    m.applications = [
+      application({ deletedAt: DELETED_AT, reports: [{ status: 'ACTIONED' }] }),
+      application({ id: 'job-2' }),
+    ];
+    expect((await GET(req(), params)).status).toBe(200);
   });
 
   it('still serves the company a résumé the owner has since deleted (they received that copy)', async () => {
-    m.currentUser.mockResolvedValue({ id: 'company-1', userType: 'COMPANY' });
+    m.currentUser.mockResolvedValue(COMPANY);
     m.resumeFindUnique.mockResolvedValue({ ...RESUME, deletedAt: new Date() });
-    m.appFindFirst.mockResolvedValue({ id: 'app-1' });
+    m.applications = [application()];
     expect((await GET(req(), params)).status).toBe(200);
   });
 
   it('404s the company once the candidate has deleted their account', async () => {
-    m.currentUser.mockResolvedValue({ id: 'company-1', userType: 'COMPANY' });
-    m.resumeFindUnique.mockResolvedValue({
-      ...RESUME,
-      user: { deletedAt: new Date('2026-11-28T00:00:00Z') },
-    });
-    m.appFindFirst.mockResolvedValue({ id: 'app-1' });
+    m.currentUser.mockResolvedValue(COMPANY);
+    m.resumeFindUnique.mockResolvedValue({ ...RESUME, user: { deletedAt: DELETED_AT } });
+    m.applications = [application()];
     expect((await GET(req(), params)).status).toBe(404);
     expect(m.openBlobStream).not.toHaveBeenCalled();
   });

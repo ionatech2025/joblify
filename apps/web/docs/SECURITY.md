@@ -75,6 +75,13 @@ a live (non-withdrawn) application that used that résumé. Anyone else gets 404
 always `Content-Disposition: attachment` with `nosniff` and a `sandbox` CSP, never rendered inline
 in our origin.
 
+**A job removed after a report hides its applicants from the company.** The signal is an
+`ACTIONED` `JobReport` on the job, which only `resolveJobReport` writes. Its applicants were warned
+about this employer, so the applicants page shows the company only the job title and how many people
+applied, and the résumé route returns 404 for a résumé that reached the company only through that
+job. A job the company deleted itself keeps its read-only board and its résumés, because the company
+may need its own hiring record. A revoked company's archived jobs also keep theirs, for an appeal.
+
 ## Rate limiting
 
 Centralized in `lib/ratelimit.ts`. Shared sliding window in Upstash Redis, with an **in-process
