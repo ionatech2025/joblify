@@ -288,7 +288,7 @@ admin console or the Neon SQL console.
 2. **Triage**: severity per [OPERATIONS.md](./OPERATIONS.md) SLOs. P0 = secret leak, ATO, data exposure.
 3. **Contain**: rotate keys, revoke sessions (Clerk dashboard → Sessions → revoke all), roll back a deploy if implicated.
 4. **Investigate**: AuditEvent table, Sentry traces, Vercel Observability.
-5. **Communicate**: 72-hour GDPR breach window if PII exposure is confirmed.
+5. **Communicate**: 72-hour GDPR breach window if PII exposure is confirmed. Report it to Uganda's Personal Data Protection Office, and email the people affected, without delay. Follow [OPERATIONS.md](./OPERATIONS.md#respond-to-a-personal-data-breach).
 6. **Postmortem**: blameless, what changed, action items, prevention.
 
 ## Penetration testing

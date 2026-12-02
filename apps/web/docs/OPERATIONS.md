@@ -63,6 +63,26 @@ DATABASE_URL=<target database URL> bun run scripts/cleanup-stale-chat-seats.ts -
 
 Bun loads `.env.local` automatically, so without an explicit `DATABASE_URL` the script uses the database that file names. The script removes only job-seeker seats in job chat areas. It never removes a company seat or a seat in a virtual-intern area. It is safe to rerun: a second run reports 0.
 
+## Respond to a personal data breach
+
+**Needs counsel review before launch.** This plan is not legal advice. Counsel must confirm the notice deadlines, the content of each notice, and how to reach the Personal Data Protection Office.
+
+A personal data breach is any incident where someone who should not have it reads, copies, changes, or deletes personal data, or where we lose it. A leaked database URL, a résumé served to the wrong company, and a processor's own breach all count.
+
+The controller named in `NEXT_PUBLIC_CONTROLLER_NAME` decides whether an incident is a breach and who is told. The person who reads `NEXT_PUBLIC_PRIVACY_EMAIL` acts for the controller. Write that person's name here before launch.
+
+1. Contain the incident first. Follow step 3 of the incident response in [SECURITY.md](./SECURITY.md#incident-response).
+2. Write down the date and time you first learned of the incident. Notice deadlines count from then.
+3. Collect the facts:
+   - When it started, when it stopped, and how it was found.
+   - Which data it touched (for example résumés, emails, chat messages) and which accounts. Use `AuditEvent` rows, Sentry, Vercel logs, and the processor's own notice.
+   - How many people it affects, and whether any are in Uganda, the EEA, or the UK.
+   - The cause, and what you did to contain it.
+4. Decide whether personal data was exposed. If you cannot rule it out, treat it as exposed.
+5. If personal data was exposed, notify the Personal Data Protection Office without delay. Include the facts from step 3 and what you did about them. If people in the EEA or UK are affected, also notify the supervisory authority within 72 hours (GDPR Art. 33, see [COMPLIANCE.md](./COMPLIANCE.md#breach-response)).
+6. Email every affected person without delay, at their account address. Say what happened, which of their data it involved, what they can do to protect themselves, and how to reach `NEXT_PUBLIC_PRIVACY_EMAIL`. The privacy policy (`app/(marketing)/legal/privacy/page.tsx`) promises this email.
+7. Record the breach, even if you decide not to notify anyone. Write down the facts from step 3, the decision in step 4 and why, and each notice you sent with its date. Keep the record outside this repository, because it names people.
+
 ## Secrets rotation cadence
 
 - Clerk webhook secret: rotate on any suspicion of leak.

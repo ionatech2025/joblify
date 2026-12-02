@@ -6,6 +6,13 @@
   applicants page shows only the job and how many people applied. Names, emails, cover letters and
   résumés are no longer shown, and the résumé route returns 404 for a résumé that reached the
   company only through that job. A job the company deleted itself keeps its read-only board.
+- **Uganda in the privacy policy:** a new section says Uganda's Data Protection and Privacy Act,
+  Cap. 97, applies to Ugandan users' data, and maps its rights to what the product does: data
+  export for access, profile editing for correction, account and résumé deletion, and the digest
+  switch and Cookie settings for objection. It says the data is stored outside Uganda and promises
+  to report a breach to the Personal Data Protection Office, and to email the people affected,
+  without delay. It claims no registration. `docs/OPERATIONS.md` has the breach runbook. Both
+  need counsel review before launch.
 
 ## 2026-12-02 — What a form says when it fails
 
