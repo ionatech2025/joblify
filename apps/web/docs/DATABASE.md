@@ -157,7 +157,9 @@ Drop these into a Prisma migration (`prisma/migrations/<ts>_search_indexes/migra
 Partial unique indexes are raw SQL too, because the Prisma schema cannot express them. One of them,
 `notifications_unread_chat_message_unique` on `notifications ("userId", payload->>'chatAreaId') WHERE
 kind = 'CHAT_MESSAGE' AND "readAt" IS NULL`, keeps one unread chat-message notification per person
-per chat area; `sendChatMessage` writes against it with `INSERT ... ON CONFLICT`.
+per chat area; `sendChatMessage` writes against it with `INSERT ... ON CONFLICT`. Its thread-era
+twin, `notifications_unread_chat_thread_unique` on `payload->>'chatThreadId'`, does the same per
+private thread (see Private chat threads below).
 
 ## Raw SQL escape hatches
 
@@ -296,3 +298,43 @@ Migration `20261114120000_company_verification_review`. Expand-only: both column
 - `20261202120200_notifications_unread_chat_message_unique`: the partial unique index described
   under Indexes. It names the new enum value, so it cannot share the previous migration's
   transaction.
+
+## Private chat threads (2026-12-02)
+
+A job chat becomes one private conversation between the company and each candidate. The change
+ships in three deploys, so old code, stale previews (which share the production database and never
+run migrations) and new code never share a table:
+
+| Deploy               | Migration                                                       | Code                                   |
+| -------------------- | --------------------------------------------------------------- | -------------------------------------- |
+| 1, expand            | `20261202130000_chat_threads`: new tables, index, backfill, run | none reads the new tables              |
+| 2, switch            | runs the backfill again to catch up                             | every chat read and write uses threads |
+| 3, contract (owner)  | freeze, final backfill, guarded check, drop the shared rooms    | none                                   |
+
+| Table                  | Use                                                                                                                                                                                                                                                        |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chat_threads`         | One row per (`chatAreaId`, `candidateId`), unique. The two parties are the area's company and the candidate; no column can name a third reader. `candidateLeftAt` records leaving. `lastMessageAt` and `lastFromCandidate` sort the company's per-job inbox. |
+| `chat_thread_messages` | A message in one thread. `broadcastId` is shared by every copy of one company message sent to all open threads of an area, unique per thread. A copied room-wide message keeps its old id there.                                                         |
+
+`chat_threads_backfill()` returns `(threads_added, copies_added, unplaced)`. It creates a thread
+for every candidate who holds a seat or ever posted in a room. A candidate who posted and has no
+seat, but whose stage still allows chat, gets `candidateLeftAt`. It moves each candidate message
+into its thread under the same id, and copies each company message into every thread whose
+candidate could read it: seated, or posted after it. It moves the sort keys forward, rewrites chat
+notifications to carry the reader's `chatThreadId` and `areaId`, and drops `chatAreaId` from a chat
+notification whose reader has no thread there. `unplaced` counts room messages with no copy in any
+thread: company posts nobody left can be shown, which deploy 3 deletes. A rerun adds nothing, and
+no run updates or deletes a thread or a thread message.
+
+Each migration starts with `SET LOCAL lock_timeout = '5s'`. Prisma runs a migration file as one
+transaction, so a deploy that cannot get its locks fails without leaving partial work. Recover with
+`bunx prisma migrate resolve --rolled-back <name>` and redeploy.
+
+After each run, check both. The second must return 0:
+
+```sql
+SELECT * FROM chat_threads_backfill();
+SELECT count(*) FROM chat_thread_messages m
+  JOIN chat_threads t ON t.id = m."threadId" JOIN chat_areas a ON a.id = t."chatAreaId"
+ WHERE m."senderId" NOT IN (t."candidateId", a."companyId");
+```
