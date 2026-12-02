@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS "chat_threads" (
     "candidateLeftAt" TIMESTAMP(3),
     "lastMessageAt" TIMESTAMP(3),
     "lastFromCandidate" BOOLEAN NOT NULL DEFAULT false,
+    "roomSeatedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "chat_threads_pkey" PRIMARY KEY ("id"),
@@ -69,11 +70,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS "notifications_unread_chat_thread_unique"
 -- beside live thread traffic. The one exception is step 1b, which marks
 -- candidates who left a room after an earlier run.
 --
--- Seats tell the truth only while room-era code serves: once thread code
--- serves, nothing writes seats, and every new thread has none. The contract
--- run must pass reconcile_departures => false, or it would mark every new
--- thread without messages as left.
-CREATE OR REPLACE FUNCTION chat_threads_backfill(reconcile_departures boolean DEFAULT true)
+-- Step 1b reads seats, which tell the truth only while room-era code serves:
+-- once thread code serves, nothing writes seats. So it runs only when asked,
+-- and only this migration and the code-switch migration (which runs before
+-- the switch build serves) ask. Every other run, checks and the contract run
+-- included, takes the default.
+CREATE OR REPLACE FUNCTION chat_threads_backfill(reconcile_departures boolean DEFAULT false)
 RETURNS TABLE (threads_added integer, copies_added integer, unplaced integer)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -83,13 +85,15 @@ BEGIN
   --    without a seat whose stage still allows chat (or any intern without a
   --    seat) had left the room; one rejected or withdrawn is closed by stage.
   --    Keep the stage list equal to CHAT_JOIN_STATUSES in
-  --    lib/applications/transitions.ts.
-  INSERT INTO chat_threads ("chatAreaId", "candidateId", "candidateLeftAt")
+  --    lib/applications/transitions.ts. roomSeatedAt records that the thread
+  --    was made from a seat; nothing else writes it.
+  INSERT INTO chat_threads ("chatAreaId", "candidateId", "candidateLeftAt", "roomSeatedAt")
   SELECT x.area, x.uid,
          CASE WHEN x.seated THEN NULL
               WHEN a.kind = 'VIRTUAL_INTERN'
                 OR ja.status::text IN ('SHORTLISTED', 'INTERVIEW_SCHEDULED', 'OFFER_EXTENDED', 'HIRED')
-              THEN now() END
+              THEN now() END,
+         CASE WHEN x.seated THEN now() END
     FROM (SELECT area, uid, bool_or(seated) AS seated
             FROM (SELECT "chatAreaId" AS area, "userId" AS uid, true AS seated FROM chat_participants
                   UNION ALL
@@ -101,17 +105,20 @@ BEGIN
   ON CONFLICT ("chatAreaId", "candidateId") DO NOTHING;
   GET DIAGNOSTICS threads_added = ROW_COUNT;
 
-  -- 1b. A candidate with a thread but no seat, whose stage still allows chat,
-  --     left the room after an earlier run (room-era leaving deletes only the
-  --     seat). Without this their thread would open to the company again. A
-  --     seat deleted by rejection or withdrawal is left alone, because the
-  --     stage already closes the thread. So is a thread that thread code has
-  --     written to (a row that is no copy of a room message).
+  -- 1b. A thread made from a seat whose seat is now gone, while the stage
+  --     still allows chat, belongs to a candidate who left the room after an
+  --     earlier run (room-era leaving deletes only the seat). Without this
+  --     their thread would open to the company again. A seat deleted by
+  --     rejection or withdrawal is left alone, because the stage already
+  --     closes the thread. So is a thread that thread code has written to (a
+  --     row that is no copy of a room message), and any thread thread code
+  --     made, which never had a seat.
   IF reconcile_departures THEN
     UPDATE chat_threads t
        SET "candidateLeftAt" = now()
       FROM chat_areas a
      WHERE a.id = t."chatAreaId"
+       AND t."roomSeatedAt" IS NOT NULL
        AND t."candidateLeftAt" IS NULL
        AND NOT EXISTS (SELECT 1 FROM chat_participants p
                         WHERE p."chatAreaId" = t."chatAreaId" AND p."userId" = t."candidateId")
@@ -193,4 +200,4 @@ BEGIN
 END;
 $$;
 
-SELECT * FROM chat_threads_backfill();
+SELECT * FROM chat_threads_backfill(reconcile_departures => true);

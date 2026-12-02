@@ -290,10 +290,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
        WHERE ("chatAreaId", "userId") IN ((${L.roomR}::uuid, ${L.ben}::uuid), (${L.roomV}::uuid, ${L.ivy}::uuid),
                                           (${L.roomX}::uuid, ${L.kim}::uuid), (${L.roomR}::uuid, ${L.ann}::uuid))`;
 
-    await db.$queryRaw`SELECT * FROM chat_threads_backfill(reconcile_departures => false)`;
+    await db.$queryRaw`SELECT * FROM chat_threads_backfill()`;
     expect(await leftOf()).toMatchObject({ [L.ben]: false, [L.ivy]: false });
 
-    await db.$queryRaw`SELECT * FROM chat_threads_backfill()`;
+    await db.$queryRaw`SELECT * FROM chat_threads_backfill(reconcile_departures => true)`;
     expect(await leftOf()).toMatchObject({
       [L.ben]: true,
       [L.ivy]: true,
@@ -301,6 +301,19 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
       // Thread code already wrote to Ann: a missing seat no longer says anything about her.
       [L.ann]: false,
     });
+  });
+
+  it('never marks a thread that thread code made as left, whatever the run', async () => {
+    await db.$executeRaw`
+      UPDATE job_applications SET status = 'SHORTLISTED'
+       WHERE "jobPostId" = ${L.jobR}::uuid AND "jobSeekerId" = ${L.eve}::uuid`;
+    await db.$executeRaw`
+      INSERT INTO chat_threads ("chatAreaId", "candidateId") VALUES (${L.roomR}::uuid, ${L.eve}::uuid)`;
+
+    await db.$queryRaw`SELECT * FROM chat_threads_backfill()`;
+    expect(await threadOf(L.roomR, L.eve)).toMatchObject({ left: false });
+    await db.$queryRaw`SELECT * FROM chat_threads_backfill(reconcile_departures => true)`;
+    expect(await threadOf(L.roomR, L.eve)).toMatchObject({ left: false });
   });
 
   it('never puts a message in a thread unless one of its two parties sent it', async () => {
