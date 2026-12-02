@@ -29,6 +29,7 @@ import { InvitationActions } from '@/app/(authenticated)/jobseeker/subscriptions
 import { UnsubscribeButton } from '@/app/(authenticated)/jobseeker/subscriptions/unsubscribe-button';
 import { ResumeManager } from '@/app/(authenticated)/jobseeker/resumes/resume-manager';
 import { ApplicationsList } from '@/app/(authenticated)/jobseeker/applications/applications-list';
+import { WithdrawButton } from '@/app/(authenticated)/jobseeker/applications/[id]/withdraw-button';
 import { ChatAreaButton } from '@/app/company/chats/chat-area-button';
 import { AddParticipantButton } from '@/app/company/chats/[id]/add-participant-button';
 import { InviteButtons } from '@/app/company/jobseekers/invite-buttons';
@@ -302,6 +303,22 @@ const cases: Case[] = [
       </QueryClientProvider>
     ),
     run: click('Withdraw'),
+  },
+  {
+    name: 'withdraw from the application page',
+    action: m.withdrawApplication,
+    returns: true,
+    noBoundary: true,
+    ui: () => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WithdrawButton
+          userId="u1"
+          application={{ id: 'app_1', status: 'SUBMITTED', jobTitle: 'Backend Engineer' }}
+          focusAfterId="none"
+        />
+      </QueryClientProvider>
+    ),
+    run: click('Withdraw application'),
   },
   {
     name: 'create a chat area',
