@@ -63,14 +63,15 @@ export function DigestPreference({
           Email me a daily digest of new jobs
         </label>
         <p className="text-fg-muted mt-0.5 mb-0 text-[12px]">
-          One email a day, at most, when there are new roles that match your saved searches. Off
-          unless you turn it on, and every email has a one-click unsubscribe. Account and
-          application emails are separate and are not affected.
+          One email a day, at most, with new roles that match your saved searches, or the newest
+          roles on Joblify if you have not saved a search. Off unless you turn it on, and every
+          email has a one-click unsubscribe. Account and application emails are separate and are not
+          affected.
         </p>
         {addressSuppressed && (
           <p className="text-danger mt-1 mb-0 text-[12px]">
-            Messages to your address were rejected or reported as spam, so we cannot email you until
-            you update it.
+            Messages to your address bounced, so we cannot email you until you change it under
+            Manage account in the account menu.
           </p>
         )}
       </div>

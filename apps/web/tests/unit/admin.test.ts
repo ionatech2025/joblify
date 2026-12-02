@@ -1,4 +1,5 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
+import type * as ResendModule from '@/lib/email/resend';
 import { fakeModel } from './helpers/fake-prisma';
 
 // Trust & safety: an ADMIN verifies or rejects a company's self-submitted
@@ -32,6 +33,8 @@ const m = vi.hoisted(() => {
     jobUpdateMany: vi.fn(),
     appUpdateManyAndReturn: vi.fn(),
     reindexJob: vi.fn(),
+    warn: vi.fn(),
+    captureException: vi.fn(),
     afterCallbacks: [] as Array<() => unknown>,
   };
 });
@@ -57,10 +60,14 @@ vi.mock('next/server', () => ({
     m.afterCallbacks.push(fn);
   },
 }));
-vi.mock('@/lib/email/resend', () => ({
-  EMAIL_FROM: 'Joblify <noreply@test>',
+vi.mock('resend', () => ({
+  Resend: class {
+    emails = { send: m.sendEmail };
+  },
+}));
+vi.mock('@/lib/email/resend', async (importOriginal) => ({
+  ...(await importOriginal<typeof ResendModule>()),
   isEmailSuppressed: m.isEmailSuppressed,
-  resend: () => ({ emails: { send: m.sendEmail } }),
 }));
 vi.mock('@/lib/audit', () => ({
   withAudit: (
@@ -77,7 +84,8 @@ vi.mock('@/lib/audit', () => ({
 }));
 vi.mock('next/cache', () => ({ updateTag: m.updateTag }));
 vi.mock('next/headers', () => ({ headers: async () => new Map() }));
-vi.mock('@/lib/observability/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
+vi.mock('@/lib/observability/logger', () => ({ logger: { info: vi.fn(), warn: m.warn } }));
+vi.mock('@sentry/nextjs', () => ({ captureException: m.captureException }));
 
 import { verifyCompany, resolveJobReport, revokeCompanyVerification } from '@/app/actions/admin';
 import { updateCompanyProfile } from '@/app/actions/company';
@@ -103,7 +111,8 @@ beforeEach(() => {
   m.jobUpdateMany.mockResolvedValue({ count: 0 });
   m.appUpdateManyAndReturn.mockResolvedValue([]);
   m.isEmailSuppressed.mockResolvedValue(false);
-  m.sendEmail.mockResolvedValue({});
+  m.sendEmail.mockResolvedValue({ data: { id: 'email1' }, error: null });
+  vi.stubEnv('RESEND_API_KEY', 're_test');
 });
 
 const LOADED_AT = '2026-11-01T09:00:00.000Z';
@@ -272,6 +281,20 @@ describe('verifyCompany', () => {
     await verify();
     await runAfter();
     expect(m.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('logs a verification email that Resend refuses', async () => {
+    m.sendEmail.mockResolvedValue({
+      data: null,
+      error: { name: 'validation_error', message: 'The to address is invalid' },
+    });
+    expect(await verify()).toEqual({ ok: true, data: undefined });
+    await runAfter();
+    expect(m.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ companyProfileId: PROFILE_ID }),
+      'verification email failed (non-blocking)',
+    );
+    expect(m.captureException).toHaveBeenCalledTimes(1);
   });
 
   it('still succeeds when email cannot be sent (no RESEND_API_KEY)', async () => {

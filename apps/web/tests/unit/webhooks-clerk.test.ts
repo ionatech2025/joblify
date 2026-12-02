@@ -109,6 +109,53 @@ describe('clerk webhook', () => {
       expect(arg.create.userType).toBe('JOB_SEEKER');
     });
 
+    describe('a bounce suppression on the mirrored row', () => {
+      const BOUNCED_AT = new Date('2026-11-30T10:00:00Z');
+      let row: Record<string, unknown>;
+
+      beforeEach(() => {
+        row = {
+          clerkUserId: 'user_9',
+          email: 'old@x.com',
+          emailSuppressedAt: BOUNCED_AT,
+          emailSuppressionReason: 'BOUNCED',
+        };
+        m.findUnique.mockImplementation(async () => ({ ...row }));
+        m.upsert.mockImplementation(async ({ update }: { update: Record<string, unknown> }) =>
+          Object.assign(row, update),
+        );
+      });
+
+      const updatedTo = (email: string) =>
+        m.verify.mockReturnValue({
+          type: 'user.updated',
+          data: {
+            id: 'user_9',
+            primary_email_address_id: 'ea1',
+            email_addresses: [emailAddress('ea1', email)],
+          },
+        });
+
+      it('is cleared when the person changes their primary email', async () => {
+        updatedTo('new@x.com');
+        expect((await POST(req())).status).toBe(200);
+        expect(row).toMatchObject({
+          email: 'new@x.com',
+          emailSuppressedAt: null,
+          emailSuppressionReason: null,
+        });
+      });
+
+      it('stays when an update leaves the email as it was', async () => {
+        updatedTo('old@x.com');
+        await POST(req());
+        expect(row).toMatchObject({
+          emailSuppressedAt: BOUNCED_AT,
+          emailSuppressionReason: 'BOUNCED',
+        });
+      });
+    });
+
     it('skips the upsert when the user has no email address', async () => {
       m.verify.mockReturnValue({
         type: 'user.created',

@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { verifyUnsubscribeToken } from '@/lib/email/unsubscribe';
-import { unsubscribeLimit } from '@/lib/ratelimit';
 import { clientIp } from '@/lib/security/client-ip';
 import { logger } from '@/lib/observability/logger';
 
@@ -59,11 +58,11 @@ export async function GET(req: Request) {
   );
 }
 
+// Not rate-limited per IP: mail providers send one-click POSTs for many people
+// from shared addresses, and a refusal leaves someone subscribed. The signed
+// token is the guard, and it can only switch the digest off.
 export async function POST(req: Request) {
-  const ip = clientIp(req.headers) ?? 'unknown';
-  const rl = await unsubscribeLimit(ip);
-  if (!rl.success) return NextResponse.json({ error: 'rate-limited' }, { status: 429 });
-
+  const ip = clientIp(req.headers);
   const token = tokenFrom(req);
   const userId = token ? verifyUnsubscribeToken(token) : null;
   if (!userId) {

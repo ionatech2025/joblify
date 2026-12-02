@@ -1,6 +1,11 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-const m = vi.hoisted(() => ({ verify: vi.fn(), updateMany: vi.fn() }));
+const m = vi.hoisted(() => ({
+  verify: vi.fn(),
+  updateMany: vi.fn(),
+  updateManyAndReturn: vi.fn(),
+  auditCreateMany: vi.fn(),
+}));
 
 // A class, not vi.fn(() => …): Vitest >= 4 only honours `new` on function/class
 // implementations, and the route does `new Webhook(secret)`.
@@ -9,7 +14,12 @@ vi.mock('svix', () => ({
     verify = m.verify;
   },
 }));
-vi.mock('@/lib/db', () => ({ db: { user: { updateMany: m.updateMany } } }));
+vi.mock('@/lib/db', () => ({
+  db: {
+    user: { updateMany: m.updateMany, updateManyAndReturn: m.updateManyAndReturn },
+    auditEvent: { createMany: m.auditCreateMany },
+  },
+}));
 vi.mock('@/lib/observability/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 vi.mock('next/headers', () => ({
   headers: async () =>
@@ -53,14 +63,27 @@ describe('resend webhook', () => {
     expect(arg.data.emailSuppressionReason).toBe('BOUNCED');
   });
 
-  it('marks complaints with the COMPLAINED reason', async () => {
+  it('turns only the digest off on a spam complaint, so interview and offer emails still arrive', async () => {
     m.verify.mockReturnValue({
       type: 'email.complained',
       data: { email_id: 'e3', to: ['spam@x.com'] },
     });
-    m.updateMany.mockResolvedValue({ count: 1 });
-    await POST(req());
-    expect(m.updateMany.mock.calls[0]![0].data.emailSuppressionReason).toBe('COMPLAINED');
+    m.updateManyAndReturn.mockResolvedValue([{ id: 'u1' }]);
+    const res = await POST(req());
+    expect(res.status).toBe(200);
+    const writes = [...m.updateMany.mock.calls, ...m.updateManyAndReturn.mock.calls].map(
+      ([arg]) => arg,
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0].where.email.in).toEqual(['spam@x.com']);
+    expect(writes[0].data).toEqual({ digestOptIn: false });
+    expect(m.auditCreateMany.mock.calls[0]![0].data).toEqual([
+      expect.objectContaining({
+        actorId: 'u1',
+        action: 'CONSENT_UPDATED',
+        after: { digestOptIn: false, via: 'spam-complaint' },
+      }),
+    ]);
   });
 
   it('does not suppress on a delivered event', async () => {
@@ -71,6 +94,7 @@ describe('resend webhook', () => {
     const res = await POST(req());
     expect(res.status).toBe(200);
     expect(m.updateMany).not.toHaveBeenCalled();
+    expect(m.updateManyAndReturn).not.toHaveBeenCalled();
   });
 
   it('rejects an invalid signature with 400', async () => {

@@ -71,6 +71,7 @@ vi.mock('@/lib/db', () => ({
     companySubscription: { findUnique: m.subFindUnique },
     chatParticipant: { findUnique: m.partFindUnique },
     chatMessage: { create: m.msgCreate },
+    $queryRaw: m.queryRaw,
     $transaction: m.transaction,
   },
 }));
@@ -447,6 +448,27 @@ describe('sendChatMessage', () => {
     });
     expect(m.msgCreate).not.toHaveBeenCalled();
     expect(m.transaction).not.toHaveBeenCalled();
+  });
+
+  // The company posts interview details and next steps here; a candidate who
+  // is not looking at the room must still hear about them.
+  it('tells everyone else in the room when the company posts', async () => {
+    m.requireUser.mockResolvedValue({ id: 'company1' });
+    m.partFindUnique.mockResolvedValue(seat());
+    m.queryRaw.mockResolvedValue([{ userId: 'seeker1' }, { userId: 'seeker2' }]);
+    const fd = new FormData();
+    fd.set('body', 'Interview on Friday at 10:00.');
+    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({ ok: true });
+    expect(m.updateTag).toHaveBeenCalledWith('user:seeker1:notifications');
+    expect(m.updateTag).toHaveBeenCalledWith('user:seeker2:notifications');
+  });
+
+  it('notifies nobody when a candidate posts', async () => {
+    m.partFindUnique.mockResolvedValue(seat());
+    const fd = new FormData();
+    fd.set('body', 'Thank you!');
+    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({ ok: true });
+    expect(m.updateTag).not.toHaveBeenCalled();
   });
 
   it('lets the company send interview details', async () => {

@@ -21,11 +21,11 @@ export async function setDigestOptIn(optIn: boolean): Promise<ActionResult<boole
 
   if (typeof optIn !== 'boolean') return fail('Invalid request.');
 
-  // An address that hard-bounced or filed a complaint is suppressed; enabling
-  // the digest would silently do nothing, which is worse than saying so.
+  // An address that hard-bounced is suppressed; enabling the digest would
+  // silently do nothing, which is worse than saying so.
   if (optIn && user.emailSuppressedAt) {
     return fail(
-      'We cannot send email to this address because earlier messages bounced or were marked as spam. Update your email in your account settings first.',
+      'We cannot send email to this address because earlier messages bounced. Change your email under Manage account in the account menu first.',
     );
   }
 

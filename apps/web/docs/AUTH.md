@@ -24,7 +24,7 @@ Clerk users            ←→            Postgres users
 
 Two-way sync:
 
-- **Clerk → Postgres**: webhook at `/api/v1/webhooks/clerk` handles `user.{created,updated,deleted}` + `organization.*` + `organizationMembership.created`. Idempotent upsert keyed on `clerkUserId`.
+- **Clerk → Postgres**: webhook at `/api/v1/webhooks/clerk` handles `user.{created,updated,deleted}` + `organization.*` + `organizationMembership.created`. Idempotent upsert keyed on `clerkUserId`. A `user.updated` whose primary email differs from the mirrored one also clears `emailSuppressedAt`: a bounce suppresses the address, not the person.
 - **Postgres → Clerk** is not done. If you need to write back (e.g. update user metadata), call `clerkClient().users.updateUser(clerkUserId, { ... })` directly. Don't mirror profile data into Clerk — keep Postgres canonical.
 
 ## Route-group gating

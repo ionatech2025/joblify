@@ -129,10 +129,12 @@ describe('POST (RFC 8058 one-click, and the confirm button)', () => {
     expect(m.updateMany).not.toHaveBeenCalled();
   });
 
-  it('is rate limited per caller', async () => {
+  it('is not rate limited per IP: one-click POSTs from a mail provider share its addresses', async () => {
     m.limit.mockResolvedValue({ success: false });
     const res = await post(url());
-    expect(res.status).toBe(429);
-    expect(m.updateMany).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/html');
+    expect(await res.text()).toContain('You are unsubscribed');
+    expect(m.updateMany).toHaveBeenCalledTimes(1);
   });
 });

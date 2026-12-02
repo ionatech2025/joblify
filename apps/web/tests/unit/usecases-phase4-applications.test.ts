@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type * as ResendModule from '@/lib/email/resend';
 import { submitApplication } from '@/app/actions/apply';
 import { updateApplicantStatus } from '@/app/actions/update-applicant-status';
 import { RESUME_MAX_BYTES, RESUME_MIME } from '@/lib/storage/blob';
@@ -79,9 +80,13 @@ vi.mock('next/headers', () => ({ headers: async () => new Map() }));
 vi.mock('next/server', () => ({ after: (fn: () => unknown) => void fn() }));
 vi.mock('@/workflows/resume-parse.workflow', () => ({ runResumeParse: vi.fn() }));
 vi.mock('@/workflows/match-score.workflow', () => ({ runMatchScore: vi.fn() }));
-vi.mock('@/lib/email/resend', () => ({
-  resend: () => ({ emails: { send: m.send } }),
-  EMAIL_FROM: 'jobs@joblify.test',
+vi.mock('resend', () => ({
+  Resend: class {
+    emails = { send: m.send };
+  },
+}));
+vi.mock('@/lib/email/resend', async (importOriginal) => ({
+  ...(await importOriginal<typeof ResendModule>()),
   isEmailSuppressed: async () => false,
 }));
 vi.mock('@/lib/observability/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
@@ -106,6 +111,8 @@ function formData(over: Record<string, string | null> = {}) {
 describe('Phase 4: Application Flow (Tests 88–103)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('RESEND_API_KEY', 're_test');
+    m.send.mockResolvedValue({ data: { id: 'email1' }, error: null });
     m.checkBotId.mockResolvedValue({ isBot: false });
     m.requireRole.mockResolvedValue({ id: 'seeker1', email: 'seeker@test.com', firstName: 'Ada' });
     m.applyLimit.mockResolvedValue({ success: true });

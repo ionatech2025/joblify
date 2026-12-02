@@ -22,9 +22,10 @@ vi.mock('@/lib/db', () => ({
     savedSearch: { findMany: m.savedFind, updateMany: m.savedUpdate },
   },
 }));
-vi.mock('@/lib/email/resend', () => ({
-  resend: () => ({ emails: { send: m.send } }),
-  EMAIL_FROM: 'no-reply@joblify.test',
+vi.mock('resend', () => ({
+  Resend: class {
+    emails = { send: m.send };
+  },
 }));
 vi.mock('@sentry/nextjs', () => ({ captureException: m.captureException }));
 vi.mock('@/lib/observability/logger', () => ({
@@ -58,6 +59,7 @@ describe('runDigest', () => {
     // required to build one (see lib/email/unsubscribe.ts).
     process.env.NEXT_PUBLIC_SITE_URL = 'https://joblify.test';
     process.env.EMAIL_UNSUBSCRIBE_SECRET = 'test-unsubscribe-secret';
+    process.env.RESEND_API_KEY = 're_test';
     m.send.mockResolvedValue({});
     m.userFind.mockResolvedValue([]); // default: no more pages → loop ends
     m.userCount.mockResolvedValue(0);

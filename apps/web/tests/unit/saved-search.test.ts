@@ -35,6 +35,15 @@ describe('savedSearchWhere', () => {
     });
   });
 
+  // A bound past the 32-bit salary column made Prisma throw, so the digest
+  // failed for that person every day. The live search refuses such a bound.
+  it.each(['salaryMin=3000000000', 'salaryMax=3000000000', 'salaryMin=-5'])(
+    'leaves out a bound the search would refuse (%s)',
+    (bound) => {
+      expect(savedSearchWhere(`q=engineer&${bound}`)).toEqual(savedSearchWhere('q=engineer'));
+    },
+  );
+
   it('turns free text into a title/description contains', () => {
     expect(savedSearchWhere('q=engineer')).toEqual({
       AND: [

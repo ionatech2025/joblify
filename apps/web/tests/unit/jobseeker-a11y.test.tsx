@@ -299,6 +299,12 @@ describe('NotificationsList', () => {
 });
 
 describe('DigestPreference', () => {
+  // Without a saved search the digest sends the newest roles, not matches.
+  it('says what the digest sends to someone with no saved search', () => {
+    render(<DigestPreference initialOptIn={false} addressSuppressed={false} />);
+    expect(screen.getByText(/newest roles on Joblify if you have not saved a search/)).toBeTruthy();
+  });
+
   it('keeps focus on the checkbox while the change is saving, and ignores clicks meanwhile', async () => {
     m.setDigestOptIn.mockImplementation(never);
     render(<DigestPreference initialOptIn={false} addressSuppressed={false} />);

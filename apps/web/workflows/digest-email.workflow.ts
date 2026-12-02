@@ -23,7 +23,7 @@
 import { db } from '@/lib/db';
 import type { Prisma } from '@prisma/client';
 import * as Sentry from '@sentry/nextjs';
-import { resend, EMAIL_FROM } from '@/lib/email/resend';
+import { sendEmail, EMAIL_FROM } from '@/lib/email/resend';
 import { logger } from '@/lib/observability/logger';
 import { savedSearchWhere } from '@/lib/search/saved-search';
 import { canSendWithUnsubscribe, unsubscribeUrl } from '@/lib/email/unsubscribe';
@@ -118,8 +118,7 @@ async function processUser(
   if (!link) throw new Error('unsubscribe link unavailable — refusing to send');
 
   await sendSlot();
-  // The SDK reports API failures in `error` rather than throwing.
-  const { error } = await resend().emails.send(
+  await sendEmail(
     {
       from: EMAIL_FROM,
       to: user.email,
@@ -136,11 +135,6 @@ async function processUser(
     },
     { idempotencyKey: `digest/${user.id}/${runDay}` },
   );
-  // invalid_idempotent_request: today's key was already used with another job
-  // list, so today's digest already went out.
-  if (error && error.name !== 'invalid_idempotent_request') {
-    throw new Error(`resend: ${error.name}: ${error.message}`);
-  }
   return 'sent';
 }
 

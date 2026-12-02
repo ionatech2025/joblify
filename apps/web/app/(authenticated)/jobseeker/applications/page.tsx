@@ -23,6 +23,7 @@ export default async function JobseekerApplicationsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const user = await requireRole('JOB_SEEKER');
+  const emailPaused = Boolean(user.emailSuppressedAt);
   const sp = await searchParams;
   const href = makeHref(PATH, sp);
   const status = APPLICATION_STAGES.some((s) => s.status === sp.status)
@@ -124,12 +125,21 @@ export default async function JobseekerApplicationsPage({
         }
       />
       <ConsoleWidth className="max-w-6xl py-3">
+        {emailPaused && (
+          <p className="rounded-card bg-danger-subtle text-danger border-danger/25 mb-2 border px-2.5 py-1.5 text-[13px]">
+            Email to {user.email} bounced, so interview, offer and status emails are paused. Change
+            your email address under Manage account in the account menu at the top right, and they
+            start again. Status changes still show in the list below.
+          </p>
+        )}
         {sp.just_applied && (
           <p
             role="status"
             className="rounded-card bg-success-subtle text-success-subtle-fg border-success/25 mb-2 border px-2.5 py-1.5 text-[13px]"
           >
-            Application submitted — you&apos;ll get an email when the team updates the status.
+            {emailPaused
+              ? 'Application submitted.'
+              : 'Application submitted — you’ll get an email when the team updates the status.'}
           </p>
         )}
         {sp.already_applied && (

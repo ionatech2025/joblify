@@ -156,9 +156,6 @@ export const chatMessageLimit: Limiter = makeLimit('chat-message', 60, '10 m');
 // The view beacon is unauthenticated and writes two rows per hit. Generous for
 // a person browsing, tight enough that it is not a free write amplifier.
 export const viewBeaconLimit: Limiter = makeLimit('job-view', 120, '1 h');
-// Public, unauthenticated, state-changing (flips a user's email opt-in) — keyed
-// by IP so a leaked token cannot be used to hammer the endpoint.
-export const unsubscribeLimit: Limiter = makeLimit('unsubscribe', 30, '1 h');
 // Authenticated download of a stored resume. Cheap per call, but each one
 // streams up to RESUME_MAX_BYTES through a function.
 export const resumeDownloadLimit: Limiter = makeLimit('resume-download', 120, '1 h');

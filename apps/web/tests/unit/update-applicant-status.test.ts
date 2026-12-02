@@ -1,4 +1,5 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
+import type * as ResendModule from '@/lib/email/resend';
 
 // Money path (pipeline): company moves an applicant through stages — tenancy →
 // audit'd status write + in-app notification → cache invalidation → best-effort
@@ -30,6 +31,8 @@ const m = vi.hoisted(() => {
     statusChangeTemplate: vi.fn(),
     notSelectedTemplate: vi.fn(),
     updateTag: vi.fn(),
+    warn: vi.fn(),
+    captureException: vi.fn(),
     afterCallbacks: [] as Array<() => unknown>,
   };
 });
@@ -50,9 +53,15 @@ vi.mock('@/lib/audit', () => ({
       },
     }),
 }));
-vi.mock('@/lib/email/resend', () => ({
-  resend: () => ({ emails: { send: m.send } }),
-  EMAIL_FROM: 'x@joblify.test',
+// The SDK is the boundary: lib/email/resend.ts runs for real, so a send the
+// API refuses reaches the action the way it does in production.
+vi.mock('resend', () => ({
+  Resend: class {
+    emails = { send: m.send };
+  },
+}));
+vi.mock('@/lib/email/resend', async (importOriginal) => ({
+  ...(await importOriginal<typeof ResendModule>()),
   isEmailSuppressed: m.isEmailSuppressed,
 }));
 vi.mock('@/lib/email/templates', () => ({
@@ -72,7 +81,8 @@ vi.mock('next/server', () => ({
     m.afterCallbacks.push(fn);
   },
 }));
-vi.mock('@/lib/observability/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
+vi.mock('@/lib/observability/logger', () => ({ logger: { info: vi.fn(), warn: m.warn } }));
+vi.mock('@sentry/nextjs', () => ({ captureException: m.captureException }));
 vi.mock('next/cache', () => ({ updateTag: m.updateTag }));
 vi.mock('next/headers', () => ({ headers: async () => new Map() }));
 
@@ -95,6 +105,7 @@ const APPLICATION = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv('RESEND_API_KEY', 're_test');
   m.afterCallbacks.length = 0;
   m.isEmailSuppressed.mockResolvedValue(false);
   m.requireRole.mockResolvedValue({ id: 'company1', plan: 'PRO' });
@@ -107,7 +118,7 @@ beforeEach(() => {
   m.areaFindUnique.mockResolvedValue(null);
   m.partFindUnique.mockResolvedValue(null);
   m.partCreate.mockResolvedValue({});
-  m.send.mockResolvedValue({});
+  m.send.mockResolvedValue({ data: { id: 'email1' }, error: null });
 });
 
 describe('updateApplicantStatus', () => {
@@ -305,6 +316,47 @@ describe('updateApplicantStatus', () => {
     await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
     await runAfter();
     expect(m.send).not.toHaveBeenCalled();
+  });
+
+  it('logs and reports a status email that Resend refuses', async () => {
+    m.send.mockResolvedValue({
+      data: null,
+      error: { name: 'validation_error', message: 'The to address is invalid' },
+    });
+    await updateApplicantStatus(APP_ID, 'OFFER_EXTENDED', 'SUBMITTED');
+    await runAfter();
+    expect(m.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ applicationId: APP_ID }),
+      'status email send failed (non-blocking)',
+    );
+    expect(m.captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it('keys each status email to one change, so a retried send cannot repeat it', async () => {
+    await updateApplicantStatus(APP_ID, 'OFFER_EXTENDED', 'SUBMITTED');
+    await runAfter();
+    expect(m.send.mock.calls[0]![1].idempotencyKey).toMatch(
+      new RegExp(`^status/${APP_ID}/OFFER_EXTENDED/`),
+    );
+  });
+
+  // A key of application and status alone would make Resend drop the second
+  // rejection below for 24 hours, leaving "Shortlisted" as the candidate's last
+  // email although they were rejected.
+  it('still emails a status the candidate already had once, after a move back', async () => {
+    vi.setSystemTime(new Date('2026-12-02T09:00:00Z'));
+    await updateApplicantStatus(APP_ID, 'REJECTED', 'SUBMITTED');
+    m.appFindFirst.mockResolvedValue({ ...APPLICATION, status: 'REJECTED' });
+    vi.setSystemTime(new Date('2026-12-02T09:01:00Z'));
+    await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'REJECTED');
+    m.appFindFirst.mockResolvedValue({ ...APPLICATION, status: 'SHORTLISTED' });
+    vi.setSystemTime(new Date('2026-12-02T09:02:00Z'));
+    await updateApplicantStatus(APP_ID, 'REJECTED', 'SHORTLISTED');
+    vi.useRealTimers();
+    await runAfter();
+    const keys = m.send.mock.calls.map(([, options]) => options.idempotencyKey);
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(3);
   });
 
   it('does not fail the transition when the email send fails', async () => {

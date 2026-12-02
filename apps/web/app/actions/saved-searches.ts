@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { requireRole, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { defaultSearchLabel } from '@/lib/search/saved-search';
+import { salaryFilterError } from '@/lib/search/job-search-query';
 import { logger } from '@/lib/observability/logger';
 import { type ActionResult, fail, succeed } from '@/lib/action-result';
 
@@ -18,6 +19,17 @@ export async function saveSearch(input: { query: string; label?: string }): Prom
   if (!parsed.success) return fail('That search is too long to save.');
   const query = parsed.data.query.replace(/^\?+/, '').trim();
   const label = (parsed.data.label?.trim() || defaultSearchLabel(query)).slice(0, 120);
+
+  // The jobs page leaves a refused bound out of its results, so the person may
+  // not notice it; saved, it would never match what they saw.
+  const params = new URLSearchParams(query);
+  for (const [key, name] of [
+    ['salaryMin', 'minimum'],
+    ['salaryMax', 'maximum'],
+  ] as const) {
+    const error = salaryFilterError(params.get(key) ?? '');
+    if (error) return fail(`Fix the ${name} salary before saving this search. ${error}`);
+  }
 
   // Cap per user so the daily digest stays bounded.
   const count = await db.savedSearch.count({ where: { userId: user.id } });

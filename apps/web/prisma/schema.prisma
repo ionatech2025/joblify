@@ -148,6 +148,9 @@ enum NotificationKind {
   CHAT_AREA_ADDED
   NEW_SUBSCRIBER
   INVITATION_RESPONDED
+  // The company posted in a chat area. At most one unread row per person per
+  // area (raw-SQL partial unique index notifications_unread_chat_message_unique).
+  CHAT_MESSAGE
 }
 
 enum ChatAreaKind {
@@ -241,7 +244,8 @@ model User {
   /// "Necessary only" — as permission to send marketing email is how the digest
   /// used to enrol people who had refused. Email consent has to be a specific,
   /// affirmative, withdrawable act; it defaults to false and is flipped only by
-  /// the user (settings toggle) or reverted by a one-click unsubscribe.
+  /// the user (settings toggle) or reverted by a one-click unsubscribe or a
+  /// spam complaint.
   digestOptIn            Boolean   @default(false)
   digestOptInAt          DateTime?
   emailSuppressedAt      DateTime?
