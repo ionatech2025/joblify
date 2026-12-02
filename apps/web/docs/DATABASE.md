@@ -313,18 +313,21 @@ run migrations) and new code never share a table:
 
 | Table                  | Use                                                                                                                                                                                                                                                        |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `chat_threads`         | One row per (`chatAreaId`, `candidateId`), unique. The two parties are the area's company and the candidate; no column can name a third reader. `candidateLeftAt` records leaving. `lastMessageAt` and `lastFromCandidate` sort the company's per-job inbox. `roomSeatedAt` belongs to the migration: deploy 2 drops it from the Prisma schema and deploy 3 drops the column. |
+| `chat_threads`         | One row per (`chatAreaId`, `candidateId`), unique. The two parties are the area's company and the candidate; no column can name a third reader. `candidateLeftAt` records leaving. `lastMessageAt` and `lastFromCandidate` sort the company's per-job inbox. `backfilledAt` belongs to the migration: deploy 2 drops it from the Prisma schema and deploy 3 drops the column. |
 | `chat_thread_messages` | A message in one thread. `broadcastId` is shared by every copy of one company message sent to all open threads of an area, unique per thread. A copied room-wide message keeps its old id there.                                                         |
 
 `chat_threads_backfill()` returns `(threads_added, copies_added, unplaced)`. It creates a thread
 for every candidate who holds a seat or ever posted in a room. A candidate who posted and has no
-seat, but whose stage still allows chat, gets `candidateLeftAt`. A thread it made from a seat
-records that in `roomSeatedAt`, which nothing else writes. With `reconcile_departures => true`, it
-also marks as left a thread made from a seat whose seat is gone while the stage still allows chat
-(room-era leaving deletes only the seat), unless thread code has written to it. A seat lost to
-rejection or withdrawal marks nothing, because the stage closes the thread. Seats are true only
-while room-era code serves, so only the deploy 1 and deploy 2 migrations pass `true`. Every other
-call, checks and the deploy 3 run included, takes the default `false`. It moves each candidate message
+seat, but whose stage still allows chat, gets `candidateLeftAt`. Every thread it makes gets
+`backfilledAt`, which nothing else writes. With `reconcile_departures => true`, it also marks as
+left a thread it made whose candidate has no seat now and left the room since: room-era
+`leaveChat` deletes only the seat and writes a `CHAT_PARTICIPANT_REMOVED` audit row on the
+`chat_area` in the same transaction, and that row is the evidence. Rejection and withdrawal write
+no such row, so they mark nothing (the stage closes the thread), and neither does being
+re-shortlisted without regaining a seat. A thread thread code has written to is left alone. Seats
+are true only while room-era code serves, so only the deploy 1 and deploy 2 migrations pass `true`.
+Every other call, checks and the deploy 3 run included, takes the default `false`. It moves each
+candidate message
 into its thread under the same id, and copies each company message into every thread whose
 candidate could read it: seated, or posted after it. It moves the sort keys forward, rewrites chat
 notifications to carry the reader's `chatThreadId` and `areaId`, and drops `chatAreaId` from a chat

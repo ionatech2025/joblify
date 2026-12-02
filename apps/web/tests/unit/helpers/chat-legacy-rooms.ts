@@ -19,6 +19,7 @@ export const L = {
   jon: id(18),
   kim: id(19),
   lou: id(20),
+  hal: id(21),
   jobR: id(101),
   jobX: id(102),
   jobY: id(103),
@@ -50,6 +51,7 @@ export const LEGACY_USER_IDS = [
   L.jon,
   L.kim,
   L.lou,
+  L.hal,
 ];
 
 /** Body of each legacy message, by id, so a test can name what a thread holds. */
@@ -61,6 +63,7 @@ export const LEGACY_MESSAGES = [
   { id: id(405), room: L.roomR, sender: L.dan, at: '10:05', body: 'R dan question' },
   { id: id(406), room: L.roomR, sender: L.ann, at: '10:06', body: 'R ann second' },
   { id: id(407), room: L.roomR, sender: L.acme, at: '10:07', body: 'R acme final' },
+  { id: id(408), room: L.roomR, sender: L.hal, at: '10:08', body: 'R hal note' },
   { id: id(411), room: L.roomV, sender: L.acme, at: '10:01', body: 'V acme announce' },
   { id: id(412), room: L.roomV, sender: L.ivy, at: '10:02', body: 'V ivy hello' },
   { id: id(413), room: L.roomV, sender: L.jon, at: '10:03', body: 'V jon hello' },
@@ -86,6 +89,7 @@ const users: [string, string, 'COMPANY' | 'JOB_SEEKER'][] = [
   [L.jon, 'jon', 'JOB_SEEKER'],
   [L.kim, 'kim', 'JOB_SEEKER'],
   [L.lou, 'lou', 'JOB_SEEKER'],
+  [L.hal, 'hal', 'JOB_SEEKER'],
 ];
 
 const applications: [string, string, string][] = [
@@ -97,6 +101,7 @@ const applications: [string, string, string][] = [
   [L.jobR, L.fay, 'REJECTED'],
   [L.jobX, L.kim, 'REJECTED'],
   [L.jobY, L.lou, 'REJECTED'],
+  [L.jobR, L.hal, 'REJECTED'],
 ];
 
 const seats: [string, string][] = [

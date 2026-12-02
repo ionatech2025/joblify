@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS "chat_threads" (
     "candidateLeftAt" TIMESTAMP(3),
     "lastMessageAt" TIMESTAMP(3),
     "lastFromCandidate" BOOLEAN NOT NULL DEFAULT false,
-    "roomSeatedAt" TIMESTAMP(3),
+    "backfilledAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "chat_threads_pkey" PRIMARY KEY ("id"),
@@ -85,15 +85,15 @@ BEGIN
   --    without a seat whose stage still allows chat (or any intern without a
   --    seat) had left the room; one rejected or withdrawn is closed by stage.
   --    Keep the stage list equal to CHAT_JOIN_STATUSES in
-  --    lib/applications/transitions.ts. roomSeatedAt records that the thread
-  --    was made from a seat; nothing else writes it.
-  INSERT INTO chat_threads ("chatAreaId", "candidateId", "candidateLeftAt", "roomSeatedAt")
+  --    lib/applications/transitions.ts. backfilledAt marks the thread as made
+  --    here; nothing else writes it.
+  INSERT INTO chat_threads ("chatAreaId", "candidateId", "candidateLeftAt", "backfilledAt")
   SELECT x.area, x.uid,
          CASE WHEN x.seated THEN NULL
               WHEN a.kind = 'VIRTUAL_INTERN'
                 OR ja.status::text IN ('SHORTLISTED', 'INTERVIEW_SCHEDULED', 'OFFER_EXTENDED', 'HIRED')
               THEN now() END,
-         CASE WHEN x.seated THEN now() END
+         now()
     FROM (SELECT area, uid, bool_or(seated) AS seated
             FROM (SELECT "chatAreaId" AS area, "userId" AS uid, true AS seated FROM chat_participants
                   UNION ALL
@@ -105,27 +105,27 @@ BEGIN
   ON CONFLICT ("chatAreaId", "candidateId") DO NOTHING;
   GET DIAGNOSTICS threads_added = ROW_COUNT;
 
-  -- 1b. A thread made from a seat whose seat is now gone, while the stage
-  --     still allows chat, belongs to a candidate who left the room after an
-  --     earlier run (room-era leaving deletes only the seat). Without this
-  --     their thread would open to the company again. A seat deleted by
-  --     rejection or withdrawal is left alone, because the stage already
-  --     closes the thread. So is a thread that thread code has written to (a
-  --     row that is no copy of a room message), and any thread thread code
-  --     made, which never had a seat.
+  -- 1b. A candidate who left a room after the run that made their thread
+  --     (room-era leaving deletes only the seat) would otherwise find the
+  --     thread open to the company again. Seats alone cannot tell leaving
+  --     from rejection, or a re-shortlisted candidate who left again from one
+  --     who was never re-seated, so the evidence is the audit row room-era
+  --     leaveChat writes in the same transaction as the seat delete, and only
+  --     there: CHAT_PARTICIPANT_REMOVED on the chat_area. A candidate without
+  --     such a row is never marked; their stage decides whether the thread is
+  --     open. Only threads made here qualify, with no seat now and no row that
+  --     thread code wrote (one that is no copy of a room message).
   IF reconcile_departures THEN
     UPDATE chat_threads t
        SET "candidateLeftAt" = now()
-      FROM chat_areas a
-     WHERE a.id = t."chatAreaId"
-       AND t."roomSeatedAt" IS NOT NULL
+     WHERE t."backfilledAt" IS NOT NULL
        AND t."candidateLeftAt" IS NULL
        AND NOT EXISTS (SELECT 1 FROM chat_participants p
                         WHERE p."chatAreaId" = t."chatAreaId" AND p."userId" = t."candidateId")
-       AND (a.kind = 'VIRTUAL_INTERN'
-            OR EXISTS (SELECT 1 FROM job_applications ja
-                        WHERE ja."jobPostId" = a."jobPostId" AND ja."jobSeekerId" = t."candidateId"
-                          AND ja.status::text IN ('SHORTLISTED', 'INTERVIEW_SCHEDULED', 'OFFER_EXTENDED', 'HIRED')))
+       AND EXISTS (SELECT 1 FROM audit_events e
+                    WHERE e.action = 'CHAT_PARTICIPANT_REMOVED' AND e.entity = 'chat_area'
+                      AND e."entityId" = t."chatAreaId"::text AND e."actorId" = t."candidateId"
+                      AND e."createdAt" >= t."backfilledAt")
        AND NOT EXISTS (SELECT 1 FROM chat_thread_messages c
                         WHERE c."threadId" = t.id
                           AND NOT EXISTS (SELECT 1 FROM chat_messages m

@@ -719,9 +719,9 @@ model ChatThread {
   candidateLeftAt   DateTime?
   lastMessageAt     DateTime?
   lastFromCandidate Boolean   @default(false)
-  /// Set only by chat_threads_backfill(), when it made this thread from a room
-  /// seat. Only such a thread can be marked as left by a later run.
-  roomSeatedAt      DateTime?
+  /// Set only by chat_threads_backfill(), on every thread it makes. Only such a
+  /// thread can be marked as left by a later run.
+  backfilledAt      DateTime?
   createdAt         DateTime  @default(now())
 
   chatArea  ChatArea            @relation(fields: [chatAreaId], references: [id], onDelete: Cascade)

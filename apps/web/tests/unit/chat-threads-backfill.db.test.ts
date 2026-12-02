@@ -25,6 +25,8 @@ const bodyOf = new Map<string, string>(LEGACY_MESSAGES.map((m) => [m.id, m.body]
 async function wipe() {
   await db.$executeRaw`DELETE FROM job_applications WHERE "jobSeekerId" IN (${users})`;
   await db.$executeRaw`DELETE FROM users WHERE id IN (${users})`;
+  await db.$executeRaw`
+    DELETE FROM audit_events WHERE entity = 'chat_area' AND "entityId" IN (${Prisma.join([L.roomR, L.roomV, L.roomX, L.roomY])})`;
 }
 
 // Runs the function twice back to back with the chat tables locked, so other
@@ -124,7 +126,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
   it('gives each candidate who held a seat or posted one thread, and nobody else', async () => {
     const byRoom = (room: string) =>
       threads().then((ts) => ts.filter((t) => t.room === room).map((t) => t.candidate));
-    expect(await byRoom(L.roomR)).toEqual([L.ann, L.ben, L.cat, L.dan]);
+    expect(await byRoom(L.roomR)).toEqual([L.ann, L.ben, L.cat, L.dan, L.hal]);
     expect(await byRoom(L.roomV)).toEqual([L.ivy, L.jon]);
     expect(await byRoom(L.roomX)).toEqual([L.kim]);
     expect(await byRoom(L.roomY)).toEqual([]);
@@ -147,6 +149,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
     ]);
     // Rejected and unseated: the company's posts up to Cat's own last post.
     expect(await bodies(L.roomR, L.cat)).toEqual(['R acme welcome', 'R cat hello']);
+    expect(await bodies(L.roomR, L.hal)).toEqual([
+      'R acme welcome',
+      'R acme interview',
+      'R acme final',
+      'R hal note',
+    ]);
     expect(await bodies(L.roomR, L.dan)).toEqual([
       'R acme welcome',
       'R acme interview',
@@ -200,6 +208,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
       [L.ivy]: false,
       [L.jon]: true,
       [L.kim]: true,
+      [L.hal]: true,
     });
     expect((await threadOf(L.roomR, L.ann)).lastMessageAt).toEqual(
       new Date('2026-11-01T10:07:00Z'),
@@ -281,25 +290,50 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
     );
   });
 
-  it('marks a candidate who left the room after a run as left, but not one rejected', async () => {
+  it('marks as left only a candidate the room-era leave action removed after the backfill', async () => {
     const leftOf = async () =>
       Object.fromEntries((await threads()).map((t) => [t.candidate, t.left]));
-    // The room-era leave and reject actions delete the seat; reject also sets the status.
-    await db.$executeRaw`
-      DELETE FROM chat_participants
-       WHERE ("chatAreaId", "userId") IN ((${L.roomR}::uuid, ${L.ben}::uuid), (${L.roomV}::uuid, ${L.ivy}::uuid),
-                                          (${L.roomX}::uuid, ${L.kim}::uuid), (${L.roomR}::uuid, ${L.ann}::uuid))`;
+    const unseat = (room: string, user: string) =>
+      db.$executeRaw`DELETE FROM chat_participants WHERE "chatAreaId" = ${room}::uuid AND "userId" = ${user}::uuid`;
+    const seat = (room: string, user: string) =>
+      db.$executeRaw`INSERT INTO chat_participants ("chatAreaId", "userId") VALUES (${room}::uuid, ${user}::uuid)`;
+    const stage = (user: string, status: string) =>
+      db.$executeRaw`UPDATE job_applications SET status = ${status}::"ApplicationStatus" WHERE "jobSeekerId" = ${user}::uuid`;
+    // What room-era leaveChat writes: the seat goes, and an audit row in the same transaction.
+    const leave = async (room: string, user: string) => {
+      await unseat(room, user);
+      await db.$executeRaw`
+        INSERT INTO audit_events ("actorId", action, entity, "entityId", after)
+        VALUES (${user}::uuid, 'CHAT_PARTICIPANT_REMOVED', 'chat_area', ${room}, ${JSON.stringify({ userId: user })}::jsonb)`;
+    };
+
+    await leave(L.roomR, L.ben);
+    // Left, then the company added her back.
+    await leave(L.roomV, L.ivy);
+    await seat(L.roomV, L.ivy);
+    // Thread code already wrote to Ann, so her room-era leave changes nothing.
+    await leave(L.roomR, L.ann);
+    // Rejection deletes the seat but records no leave.
+    await stage(L.kim, 'REJECTED');
+    await unseat(L.roomX, L.kim);
+    // Rejected before the backfill, re-shortlisted and re-seated by room-era code, then left.
+    await stage(L.cat, 'SHORTLISTED');
+    await seat(L.roomR, L.cat);
+    await leave(L.roomR, L.cat);
+    // Rejected before the backfill and re-shortlisted without a seat: never left anything.
+    await stage(L.hal, 'SHORTLISTED');
 
     await db.$queryRaw`SELECT * FROM chat_threads_backfill()`;
-    expect(await leftOf()).toMatchObject({ [L.ben]: false, [L.ivy]: false });
+    expect(await leftOf()).toMatchObject({ [L.ben]: false, [L.ivy]: false, [L.cat]: false });
 
     await db.$queryRaw`SELECT * FROM chat_threads_backfill(reconcile_departures => true)`;
     expect(await leftOf()).toMatchObject({
       [L.ben]: true,
-      [L.ivy]: true,
-      [L.kim]: false,
-      // Thread code already wrote to Ann: a missing seat no longer says anything about her.
+      [L.ivy]: false,
+      [L.cat]: true,
       [L.ann]: false,
+      [L.kim]: false,
+      [L.hal]: false,
     });
   });
 
@@ -309,6 +343,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
        WHERE "jobPostId" = ${L.jobR}::uuid AND "jobSeekerId" = ${L.eve}::uuid`;
     await db.$executeRaw`
       INSERT INTO chat_threads ("chatAreaId", "candidateId") VALUES (${L.roomR}::uuid, ${L.eve}::uuid)`;
+    await db.$executeRaw`
+      INSERT INTO audit_events ("actorId", action, entity, "entityId")
+      VALUES (${L.eve}::uuid, 'CHAT_PARTICIPANT_REMOVED', 'chat_area', ${L.roomR})`;
 
     await db.$queryRaw`SELECT * FROM chat_threads_backfill()`;
     expect(await threadOf(L.roomR, L.eve)).toMatchObject({ left: false });
