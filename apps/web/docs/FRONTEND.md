@@ -31,8 +31,9 @@ app/
 │   ├── match-badge.tsx                 Server island, reads pgvector
 │   └── apply/apply-form.tsx            'use client', uses Zustand draft + Server Action
 ├── (authenticated)/jobseeker/applications/
-│   ├── page.tsx                        Server: db query + initialData
-│   └── applications-list.tsx           'use client', TanStack Query useApplications
+│   ├── page.tsx                        Server: listApplications (status filter in SQL) + initialData
+│   ├── applications-list.tsx           'use client', TanStack Query useApplications
+│   └── [id]/page.tsx                   Server: one application, its owner only (others 404)
 ├── company/                            Employer console (Odoo register)
 │   ├── layout.tsx                      ConsoleShell + ConsoleNav ("Recruitment")
 │   ├── jobs/page.tsx                   Server: ControlPanel + ListView | KanbanBoard
