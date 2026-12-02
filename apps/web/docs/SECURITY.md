@@ -36,6 +36,11 @@ Clerk owns user auth. See [AUTH.md](./AUTH.md). Key safeguards:
 - **Webhook signatures verified** with svix HMAC over the raw body. Forged webhooks return 400.
 - **Session cookies set by Clerk** — httpOnly, SameSite=Lax, Secure in production.
 - **No JWT in localStorage**. The client never sees a token.
+- **No inactivity timeout.** The app keeps Clerk's default, which has none, so WCAG 2.2 SC 2.2.1 has
+  no timeout to warn about. People see and end their sessions under **Manage account**, then
+  **Security**, then **Active devices**, which meets the OWASP ASVS 5.0 requirement to view and end
+  active sessions. [AUTH.md](./AUTH.md#session-lifetime-and-devices) has the sources and what to
+  add if an inactivity timeout is turned on in the Clerk dashboard.
 - **Roles are not derived from Clerk organizations.** `organizationMembership.created` is logged and
   ignored (`app/api/v1/webhooks/clerk/route.ts`); it used to set `userType = COMPANY`, which — with
   Organizations enabled — let anyone mint a COMPANY account. Becoming a company is
@@ -74,6 +79,13 @@ move again.
 a live (non-withdrawn) application that used that résumé. Anyone else gets 404. The response is
 always `Content-Disposition: attachment` with `nosniff` and a `sandbox` CSP, never rendered inline
 in our origin.
+
+**A job removed after a report hides its applicants from the company.** The signal is an
+`ACTIONED` `JobReport` on the job, which only `resolveJobReport` writes. Its applicants were warned
+about this employer, so the applicants page shows the company only the job title and how many people
+applied, and the résumé route returns 404 for a résumé that reached the company only through that
+job. A job the company deleted itself keeps its read-only board and its résumés, because the company
+may need its own hiring record. A revoked company's archived jobs also keep theirs, for an appeal.
 
 ## Rate limiting
 
@@ -281,7 +293,7 @@ admin console or the Neon SQL console.
 2. **Triage**: severity per [OPERATIONS.md](./OPERATIONS.md) SLOs. P0 = secret leak, ATO, data exposure.
 3. **Contain**: rotate keys, revoke sessions (Clerk dashboard → Sessions → revoke all), roll back a deploy if implicated.
 4. **Investigate**: AuditEvent table, Sentry traces, Vercel Observability.
-5. **Communicate**: 72-hour GDPR breach window if PII exposure is confirmed.
+5. **Communicate**: 72-hour GDPR breach window if PII exposure is confirmed. Report it to Uganda's Personal Data Protection Office, and email the people affected, without delay. Follow [OPERATIONS.md](./OPERATIONS.md#respond-to-a-personal-data-breach).
 6. **Postmortem**: blameless, what changed, action items, prevention.
 
 ## Penetration testing

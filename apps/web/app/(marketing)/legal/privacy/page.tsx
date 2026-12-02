@@ -3,7 +3,8 @@ import { CONTACTS, CONTROLLER } from '@/lib/site-config';
 
 export const metadata = {
   title: 'Privacy policy',
-  description: 'How Joblify collects, processes, protects, and retains personal data under GDPR.',
+  description:
+    "How Joblify collects, processes, protects, and retains personal data under GDPR and Uganda's Data Protection and Privacy Act.",
 };
 
 // Keep in step with the code. Several statements below are enforced by a named
@@ -13,8 +14,12 @@ export const metadata = {
 //
 // REVIEW WITH COUNSEL before launch: the transfer-safeguard sentence, the
 // controller/joint-controller description for employers, and the supervisory
-// authority wording are legal characterisations this file cannot verify.
-const LAST_UPDATED = '2026-11-29';
+// authority wording are legal characterisations this file cannot verify. So is
+// the Uganda section: the breach-notice promise (runbook in docs/OPERATIONS.md)
+// and the lawful basis for keeping Ugandan users' data outside Uganda, which
+// the page does not name. The page does not claim registration with the
+// Personal Data Protection Office; register before saying so.
+const LAST_UPDATED = '2026-12-02';
 
 export default function PrivacyPage() {
   return (
@@ -111,6 +116,46 @@ export default function PrivacyPage() {
           the bottom of every page), and ask for a person to review anything an automated score
           contributed to — write to the address below. We respond within 30 days. You may also
           complain to your data-protection authority.
+        </p>
+
+        <h2>If you are in Uganda</h2>
+        <p>
+          Uganda&apos;s Data Protection and Privacy Act, Cap. 97, applies when we process personal
+          data in Uganda, and to the personal data of Ugandan citizens wherever we store it. It
+          gives you the rights below. Each one says how to use it on Joblify.
+        </p>
+        <ul>
+          <li>
+            <strong>Access.</strong> <a href="/account/export">Download a copy of your data</a> at
+            any time.
+          </li>
+          <li>
+            <strong>Correction.</strong> Edit your profile, or your company settings if you hire on
+            Joblify. Write to us to correct anything you cannot edit yourself.
+          </li>
+          <li>
+            <strong>Deletion.</strong> <a href="/account/delete">Delete your account</a>, or delete
+            a single résumé from your résumés page. How long we keep data in each case is set out
+            under How long we keep it.
+          </li>
+          <li>
+            <strong>Objection.</strong> Switch off the daily jobs digest in your notification
+            settings, or with the link in any digest email, and turn off analytics with Cookie
+            settings. To object to any other processing, or to a decision an automated score
+            contributed to, write to the address below.
+          </li>
+        </ul>
+        <p>
+          Our providers store and process your data outside Uganda. The{' '}
+          <a href="/legal/processors">processors page</a> lists them, with each one&apos;s region
+          where we have published it.
+        </p>
+        <p>
+          If a security breach exposes your personal data, we will report it to the Personal Data
+          Protection Office immediately, as the Act requires. We will also email the people affected
+          without delay, saying what happened, which data it involved, and what they can do to
+          protect themselves. You can complain to the Personal Data Protection Office, Uganda&apos;s
+          data-protection regulator.
         </p>
 
         <h2>Cookies</h2>

@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-02 — Owner decisions: applicant privacy, Uganda data protection, sessions
+
+- **A removed job hides its applicants:** when an admin removes a job after a report, the company's
+  applicants page shows only the job and how many people applied. Names, emails, cover letters and
+  résumés are no longer shown, and the résumé route returns 404 for a résumé that reached the
+  company only through that job. A job the company deleted itself keeps its read-only board.
+- **Uganda in the privacy policy:** a new section says Uganda's Data Protection and Privacy Act,
+  Cap. 97, applies to Ugandan users' data, and maps its rights to what the product does: data
+  export for access, profile editing for correction, account and résumé deletion, and the digest
+  switch and Cookie settings for objection. It says the data is stored outside Uganda and promises
+  to report a breach to the Personal Data Protection Office, and to email the people affected,
+  without delay. It claims no registration. `docs/OPERATIONS.md` has the breach runbook. Both
+  need counsel review before launch.
+- **Session controls recorded:** `docs/AUTH.md` and `docs/SECURITY.md` say the app keeps Clerk's
+  default of no inactivity timeout, so WCAG 2.2 SC 2.2.1 has no timeout to warn about, and that
+  **Manage account**, then **Security**, then **Active devices** lets people see and end their
+  sessions (OWASP ASVS 5.0). AUTH.md says what to build if an inactivity timeout is turned on.
+
 ## 2026-12-02 — What a form says when it fails
 
 - **One error mapper:** every form and button that calls a Server Action reads a failure through

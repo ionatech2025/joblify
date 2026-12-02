@@ -195,6 +195,10 @@ affected users without undue delay if high risk. Detect (Sentry, audit log) → 
 revoke sessions, roll back) → assess scope → notify DPO/counsel → file within 72 h if exposure is
 confirmed → postmortem. Contacts come from `NEXT_PUBLIC_PRIVACY_EMAIL` / `NEXT_PUBLIC_LEGAL_EMAIL`.
 
+Under Uganda's Data Protection and Privacy Act, Cap. 97, the privacy policy promises to report a breach
+to the Personal Data Protection Office, and to email the people affected, without delay. The steps
+are in [OPERATIONS.md](./OPERATIONS.md#respond-to-a-personal-data-breach).
+
 ## Open items that code cannot close
 
 1. **Controller identity and contacts** — set `NEXT_PUBLIC_CONTROLLER_NAME/ADDRESS`,
@@ -207,3 +211,6 @@ confirmed → postmortem. Contacts come from `NEXT_PUBLIC_PRIVACY_EMAIL` / `NEXT
    and the employer/controller description in particular).
 6. **GPC** support and a "Do Not Sell or Share" position statement for CPRA.
 7. **Rotate the credentials leaked in git history** (see `docs/SECURITY.md`).
+8. **Uganda** — registration with the Personal Data Protection Office (the privacy policy does not
+   claim it), the lawful basis for storing Ugandan users' data outside Uganda, and counsel review of
+   the policy's Uganda section and the breach runbook in `docs/OPERATIONS.md`.

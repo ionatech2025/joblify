@@ -35,21 +35,56 @@ export default async function ApplicantsPage({
   // sort now happens in the database rather than over the fetched array.
   const sort = sp.sort === 'match' ? 'match' : 'recent';
 
-  // A deleted job keeps its record of who applied. Nobody can move anyone on
-  // it, nor on an archived job, whose company is no longer verified.
-  const job = await db.jobPost.findFirst({
-    where: { id: jobId, companyId: user.id },
-    include: { chatArea: { select: { id: true } } },
-  });
+  const [job, actionedReports] = await Promise.all([
+    db.jobPost.findFirst({
+      where: { id: jobId, companyId: user.id },
+      include: { chatArea: { select: { id: true } } },
+    }),
+    db.jobReport.count({ where: { jobPostId: jobId, status: 'ACTIONED' } }),
+  ]);
   if (!job) notFound();
-  const deleted = job.deletedAt !== null;
-  const readOnly = deleted || job.status === 'ARCHIVED';
-  // Deleting the job closed its open applications, so only closed stages hold anyone.
-  const showClosed = sp.showClosed === '1' || deleted;
 
   // A deleted account keeps its rows until the retention sweep hard-deletes it
   // 30 days later (workflows/retention.workflow.ts); employers stop seeing it now.
   const live = { jobPostId: jobId, jobSeeker: { deletedAt: null } };
+
+  // An admin removed it after a report (resolveJobReport) and warned its
+  // applicants about this employer, so the company keeps only the count.
+  if (actionedReports > 0) {
+    const applied = await db.jobApplication.count({ where: live });
+    return (
+      <main>
+        <ControlPanel
+          breadcrumb={
+            <Breadcrumb
+              items={[
+                { label: 'Jobs', href: '/company/jobs' },
+                { label: job.title },
+                { label: 'Applicants' },
+              ]}
+            />
+          }
+        />
+        <ConsoleWidth className="py-3">
+          <p
+            role="status"
+            className="bg-surface-sunken text-fg border-border rounded-card border px-2.5 py-1.5 text-[12px]"
+          >
+            This job was removed after a report was reviewed. {applied}{' '}
+            {applied === 1 ? 'person' : 'people'} applied. To protect them, their names, contact
+            details, cover letters and résumés are no longer shown.
+          </p>
+        </ConsoleWidth>
+      </main>
+    );
+  }
+
+  // A job the company deleted keeps its record of who applied. Nobody can move
+  // anyone on it, nor on an archived job, whose company is no longer verified.
+  const deleted = job.deletedAt !== null;
+  const readOnly = deleted || job.status === 'ARCHIVED';
+  // Deleting the job closed its open applications, so only closed stages hold anyone.
+  const showClosed = sp.showClosed === '1' || deleted;
   // The cap counts only the stages on screen. Hidden closed rows used to fill
   // it on a busy job and push the oldest open applicants out of reach.
   const shown = showClosed ? live : { ...live, status: { notIn: CLOSED_APPLICATION_STATUSES } };

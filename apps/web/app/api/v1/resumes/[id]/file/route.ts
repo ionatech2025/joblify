@@ -19,7 +19,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  *   - its owner (while it is not deleted);
  *   - a COMPANY that owns a job R was submitted to, via an application that is
  *     still live (a WITHDRAWN application withdraws the employer's access too,
- *     and so does the candidate deleting their account).
+ *     and so does the candidate deleting their account), on a job an admin has
+ *     not removed after a report (its applicants were warned about the employer).
  * Nobody else — in particular not other companies, other candidates, or admins
  * (the verification queue never needs a candidate's document).
  *
@@ -60,7 +61,7 @@ export async function GET(
       where: {
         resumeId: resume.id,
         status: { not: 'WITHDRAWN' },
-        jobPost: { companyId: user.id },
+        jobPost: { companyId: user.id, reports: { none: { status: 'ACTIONED' } } },
       },
       select: { id: true },
     });
