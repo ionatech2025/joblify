@@ -120,9 +120,9 @@ export default function PrivacyPage() {
 
         <h2>If you are in Uganda</h2>
         <p>
-          Uganda&apos;s Data Protection and Privacy Act, Cap. 97, applies when we process the
-          personal data of people in Uganda, wherever we store it. It gives you the rights below.
-          Each one says how to use it on Joblify.
+          Uganda&apos;s Data Protection and Privacy Act, Cap. 97, applies when we process personal
+          data in Uganda, and to the personal data of Ugandan citizens wherever we store it. It
+          gives you the rights below. Each one says how to use it on Joblify.
         </p>
         <ul>
           <li>
