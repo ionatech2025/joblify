@@ -1,0 +1,287 @@
+import { vi, describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { Prisma } from '@prisma/client';
+
+// chat_threads_backfill() is the SQL every thread migration runs, so this suite
+// calls the function itself on legacy rooms seeded as raw SQL. Skips without
+// TEST_DATABASE_URL; see docs/TESTING.md.
+
+vi.hoisted(() => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (url) {
+    process.env.DATABASE_URL = url;
+    process.env.DATABASE_URL_UNPOOLED = url;
+  }
+});
+
+import { db } from '@/lib/db';
+import { L, LEGACY_MESSAGES, LEGACY_ROOMS_SQL, LEGACY_USER_IDS } from './helpers/chat-legacy-rooms';
+
+type Counts = { threads_added: number; copies_added: number; unplaced: number };
+
+const users = Prisma.join(LEGACY_USER_IDS.map((u) => Prisma.sql`${u}::uuid`));
+const rooms = Prisma.join([L.roomR, L.roomV, L.roomX, L.roomY].map((r) => Prisma.sql`${r}::uuid`));
+const bodyOf = new Map<string, string>(LEGACY_MESSAGES.map((m) => [m.id, m.body]));
+
+async function wipe() {
+  await db.$executeRaw`DELETE FROM job_applications WHERE "jobSeekerId" IN (${users})`;
+  await db.$executeRaw`DELETE FROM users WHERE id IN (${users})`;
+}
+
+// Runs the function twice back to back with the chat tables locked, so other
+// suites writing to the same database cannot land between the runs or the counts.
+async function backfillTwice(): Promise<{ first: Counts; second: Counts; added: Counts }> {
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`LOCK TABLE chat_participants, chat_messages, chat_threads, chat_thread_messages IN EXCLUSIVE MODE`;
+    const count = async () =>
+      (
+        await tx.$queryRaw<{ t: number; m: number }[]>`
+          SELECT (SELECT count(*) FROM chat_threads)::int AS t, (SELECT count(*) FROM chat_thread_messages)::int AS m`
+      )[0]!;
+    const before = await count();
+    const [first] = await tx.$queryRaw<Counts[]>`SELECT * FROM chat_threads_backfill()`;
+    const after = await count();
+    const [second] = await tx.$queryRaw<Counts[]>`SELECT * FROM chat_threads_backfill()`;
+    return {
+      first: first!,
+      second: second!,
+      added: {
+        threads_added: after.t - before.t,
+        copies_added: after.m - before.m,
+        unplaced: first!.unplaced,
+      },
+    };
+  });
+}
+
+async function threads() {
+  const rows = await db.$queryRaw<
+    {
+      id: string;
+      room: string;
+      candidate: string;
+      left: boolean;
+      lastMessageAt: Date | null;
+      lastFromCandidate: boolean;
+    }[]
+  >`
+    SELECT t.id, t."chatAreaId" AS room, t."candidateId" AS candidate,
+           t."candidateLeftAt" IS NOT NULL AS left, t."lastMessageAt", t."lastFromCandidate"
+      FROM chat_threads t WHERE t."chatAreaId" IN (${rooms})
+     ORDER BY t."chatAreaId", t."candidateId"`;
+  return rows;
+}
+
+async function messages() {
+  return db.$queryRaw<
+    { id: string; threadId: string; senderId: string; broadcastId: string | null; body: string }[]
+  >`
+    SELECT m.id, m."threadId", m."senderId", m."broadcastId", m.body
+      FROM chat_thread_messages m JOIN chat_threads t ON t.id = m."threadId"
+     WHERE t."chatAreaId" IN (${rooms})
+     ORDER BY m."threadId", m."createdAt", m.id`;
+}
+
+async function threadOf(room: string, candidate: string) {
+  const t = (await threads()).find((x) => x.room === room && x.candidate === candidate);
+  if (!t) throw new Error(`no thread for ${candidate} in ${room}`);
+  return t;
+}
+
+async function bodies(room: string, candidate: string) {
+  const t = await threadOf(room, candidate);
+  return (await messages()).filter((m) => m.threadId === t.id).map((m) => m.body);
+}
+
+async function payload(id: string) {
+  const n = await db.notification.findUniqueOrThrow({ where: { id } });
+  return n.payload as Record<string, unknown>;
+}
+
+async function invariantBreaches() {
+  const [row] = await db.$queryRaw<{ n: number }[]>`
+    SELECT count(*)::int AS n
+      FROM chat_thread_messages m
+      JOIN chat_threads t ON t.id = m."threadId"
+      JOIN chat_areas a ON a.id = t."chatAreaId"
+     WHERE m."senderId" NOT IN (t."candidateId", a."companyId")`;
+  return row!.n;
+}
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real SQL)', () => {
+  let run1: Awaited<ReturnType<typeof backfillTwice>>;
+
+  beforeAll(async () => {
+    await wipe();
+    for (const sql of LEGACY_ROOMS_SQL) await db.$executeRawUnsafe(sql);
+    run1 = await backfillTwice();
+  });
+
+  afterAll(async () => {
+    await wipe();
+    await db.$disconnect();
+  });
+
+  it('gives each candidate who held a seat or posted one thread, and nobody else', async () => {
+    const byRoom = (room: string) =>
+      threads().then((ts) => ts.filter((t) => t.room === room).map((t) => t.candidate));
+    expect(await byRoom(L.roomR)).toEqual([L.ann, L.ben, L.cat, L.dan]);
+    expect(await byRoom(L.roomV)).toEqual([L.ivy, L.jon]);
+    expect(await byRoom(L.roomX)).toEqual([L.kim]);
+    expect(await byRoom(L.roomY)).toEqual([]);
+    const left = (await threads()).filter((t) => t.left).map((t) => t.candidate);
+    expect(left.sort()).toEqual([L.dan, L.jon].sort());
+  });
+
+  it('copies what each candidate could read: their own posts and the company posts they saw', async () => {
+    expect(await bodies(L.roomR, L.ann)).toEqual([
+      'R acme welcome',
+      'R ann first',
+      'R acme interview',
+      'R ann second',
+      'R acme final',
+    ]);
+    expect(await bodies(L.roomR, L.ben)).toEqual([
+      'R acme welcome',
+      'R acme interview',
+      'R acme final',
+    ]);
+    // Rejected and unseated: the company's posts up to Cat's own last post.
+    expect(await bodies(L.roomR, L.cat)).toEqual(['R acme welcome', 'R cat hello']);
+    expect(await bodies(L.roomR, L.dan)).toEqual([
+      'R acme welcome',
+      'R acme interview',
+      'R dan question',
+    ]);
+    expect(await bodies(L.roomV, L.ivy)).toEqual([
+      'V acme announce',
+      'V ivy hello',
+      'V acme later',
+    ]);
+    expect(await bodies(L.roomV, L.jon)).toEqual(['V acme announce', 'V jon hello']);
+    expect(await bodies(L.roomX, L.kim)).toEqual(['X globex hello', 'X kim reply']);
+  });
+
+  it('moves every candidate message once under its old id, and copies company posts as broadcasts', async () => {
+    const all = await messages();
+    const own = all.filter((m) => m.broadcastId === null);
+    const candidateIds = LEGACY_MESSAGES.filter(
+      (m) => m.sender !== L.acme && m.sender !== L.globex,
+    ).map((m) => m.id);
+    expect(own.map((m) => m.id).sort()).toEqual([...candidateIds].sort());
+    for (const m of all.filter((x) => x.broadcastId !== null)) {
+      expect(m.body).toBe(bodyOf.get(m.broadcastId!));
+    }
+    const placed = new Set(all.map((m) => m.broadcastId ?? m.id));
+    expect(LEGACY_MESSAGES.filter((m) => !placed.has(m.id)).map((m) => m.body)).toEqual([
+      'Y globex first',
+      'Y globex second',
+    ]);
+  });
+
+  it('reports exactly what it added, and a rerun adds nothing', () => {
+    expect(run1.first).toEqual(run1.added);
+    expect(run1.second).toEqual({
+      threads_added: 0,
+      copies_added: 0,
+      unplaced: run1.first.unplaced,
+    });
+    expect(run1.first.unplaced).toBeGreaterThanOrEqual(2);
+  });
+
+  it('sorts threads by their last message and flags the ones where the candidate wrote last', async () => {
+    const flags = Object.fromEntries(
+      (await threads()).map((t) => [t.candidate, t.lastFromCandidate]),
+    );
+    expect(flags).toEqual({
+      [L.ann]: false,
+      [L.ben]: false,
+      [L.cat]: true,
+      [L.dan]: true,
+      [L.ivy]: false,
+      [L.jon]: true,
+      [L.kim]: true,
+    });
+    expect((await threadOf(L.roomR, L.ann)).lastMessageAt).toEqual(
+      new Date('2026-11-01T10:07:00Z'),
+    );
+  });
+
+  it('points chat notifications at the reader’s own thread and drops links to threads that do not exist', async () => {
+    const ann = await threadOf(L.roomR, L.ann);
+    const ben = await threadOf(L.roomR, L.ben);
+    expect(await payload(L.annUnread)).toEqual({
+      chatAreaId: L.roomR,
+      chatThreadId: ann.id,
+      areaId: L.roomR,
+      message: 'm',
+    });
+    expect(await payload(L.benAdded)).toMatchObject({ chatThreadId: ben.id, areaId: L.roomR });
+    expect(await payload(L.fayAdded)).toEqual({ message: 'm' });
+    expect(await payload(L.louUnread)).toEqual({ message: 'm' });
+    expect(await payload(L.annMalformed)).toEqual({ chatAreaId: { id: L.roomR } });
+  });
+
+  it('a rerun changes no thread, message or notification', async () => {
+    const snapshot = async () => ({
+      threads: await threads(),
+      messages: await messages(),
+      notes: await Promise.all(
+        [L.annUnread, L.benAdded, L.fayAdded, L.annMalformed, L.louUnread].map(payload),
+      ),
+    });
+    const before = await snapshot();
+    await db.$queryRaw`SELECT * FROM chat_threads_backfill()`;
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('copies what room-era code wrote after a run, and never undoes a thread-era write', async () => {
+    const ann = await threadOf(L.roomR, L.ann);
+    const ben = await threadOf(L.roomR, L.ben);
+    const later = new Date('2026-11-02T09:00:00Z');
+    const latest = new Date('2026-11-03T09:00:00Z');
+    await db.$executeRaw`
+      INSERT INTO chat_thread_messages ("threadId", "senderId", body, "createdAt")
+      VALUES (${ann.id}::uuid, ${L.acme}::uuid, 'thread-era to ann', ${latest})`;
+    await db.$executeRaw`
+      UPDATE chat_threads SET "lastMessageAt" = ${latest}, "lastFromCandidate" = false WHERE id = ${ann.id}::uuid`;
+    await db.$executeRaw`
+      INSERT INTO chat_messages ("chatAreaId", "senderId", body, "createdAt") VALUES
+        (${L.roomR}::uuid, ${L.acme}::uuid, 'R acme straggler', ${later}),
+        (${L.roomR}::uuid, ${L.ben}::uuid, 'R ben late', ${new Date(later.getTime() + 60_000)})`;
+    await db.$executeRaw`
+      INSERT INTO notifications ("userId", kind, payload) VALUES
+        (${L.ben}::uuid, 'CHAT_MESSAGE', ${JSON.stringify({ chatThreadId: ben.id, areaId: L.roomR, message: 'new' })}::jsonb),
+        (${L.ben}::uuid, 'CHAT_MESSAGE', ${JSON.stringify({ chatAreaId: L.roomR, message: 'old' })}::jsonb)`;
+
+    const { first, second } = await backfillTwice();
+    expect(first.copies_added).toBeGreaterThanOrEqual(3);
+    expect(second).toMatchObject({ threads_added: 0, copies_added: 0 });
+
+    expect((await bodies(L.roomR, L.ann)).slice(-2)).toEqual([
+      'R acme straggler',
+      'thread-era to ann',
+    ]);
+    expect((await bodies(L.roomR, L.ben)).slice(-2)).toEqual(['R acme straggler', 'R ben late']);
+    expect(await bodies(L.roomR, L.cat)).toEqual(['R acme welcome', 'R cat hello']);
+    expect(await threadOf(L.roomR, L.ann)).toMatchObject({
+      lastMessageAt: latest,
+      lastFromCandidate: false,
+    });
+    expect(await threadOf(L.roomR, L.ben)).toMatchObject({ lastFromCandidate: true });
+
+    const benUnread = await db.notification.findMany({
+      where: { userId: L.ben, kind: 'CHAT_MESSAGE', readAt: null },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(benUnread.map((n) => n.payload)).toEqual(
+      expect.arrayContaining([
+        { chatThreadId: ben.id, areaId: L.roomR, message: 'new' },
+        { chatAreaId: L.roomR, message: 'old' },
+      ]),
+    );
+  });
+
+  it('never puts a message in a thread unless one of its two parties sent it', async () => {
+    expect(await invariantBreaches()).toBe(0);
+  });
+});
