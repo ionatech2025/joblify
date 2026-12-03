@@ -343,8 +343,8 @@ const cases: Case[] = [
     name: 'start a conversation',
     action: m.openChatThread,
     returns: true,
-    ui: () => <StartChatButton chatAreaId="ca1" candidateId="u1" />,
-    run: click('Start'),
+    ui: () => <StartChatButton chatAreaId="ca1" candidateId="u1" name="Ada" />,
+    run: click('Start a chat with Ada'),
   },
   {
     name: 'invite a jobseeker',

@@ -52,15 +52,15 @@ describe('ApplicantsBoard', () => {
     const { rerender } = render(
       <ApplicantsBoard applications={applications} showClosed chatAreaId="area1" />,
     );
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Message' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Message Ada' }));
     expect(m.openChat.mock.calls).toEqual([['area1', 's-a']]);
 
     rerender(<ApplicantsBoard applications={applications} showClosed />);
-    expect(screen.queryByRole('button', { name: 'Message' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Message/ })).toBeNull();
     rerender(
       <ApplicantsBoard applications={applications} showClosed readOnly chatAreaId="area1" />,
     );
-    expect(screen.queryByRole('button', { name: 'Message' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Message/ })).toBeNull();
   });
 
   it('tells the recruiter the candidate can get these notes, instead of calling them private', () => {

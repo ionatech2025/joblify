@@ -101,7 +101,7 @@ export function ChatRail({
                 className="rounded-control border-border bg-surface flex items-center justify-between gap-2 border px-2.5 py-1.5 text-[13px]"
               >
                 <span className="text-fg truncate">{c.name}</span>
-                <StartChatButton chatAreaId={areaId} candidateId={c.userId} />
+                <StartChatButton chatAreaId={areaId} candidateId={c.userId} name={c.name} />
               </li>
             ))}
           </ul>

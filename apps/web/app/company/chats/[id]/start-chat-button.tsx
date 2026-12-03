@@ -11,11 +11,13 @@ import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 export function StartChatButton({
   chatAreaId,
   candidateId,
+  name,
   label = 'Start',
 }: {
   chatAreaId: string;
   candidateId: string;
-  label?: string;
+  name: string;
+  label?: 'Start' | 'Message';
 }) {
   const [isPending, startTransition] = useTransition();
 
@@ -30,7 +32,15 @@ export function StartChatButton({
   }
 
   return (
-    <Button type="button" variant="secondary" size="sm" onClick={onClick} loading={isPending}>
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      onClick={onClick}
+      loading={isPending}
+      // One of these per candidate: a name of its own tells them apart.
+      aria-label={label === 'Start' ? `Start a chat with ${name}` : `Message ${name}`}
+    >
       {label}
     </Button>
   );

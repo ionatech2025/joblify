@@ -294,7 +294,12 @@ function ApplicantCard({
 
       {chatAreaId && !readOnly && CHAT_JOIN_STATUSES.includes(row.status) && (
         <div className="mt-1.5">
-          <StartChatButton chatAreaId={chatAreaId} candidateId={row.seeker.id} label="Message" />
+          <StartChatButton
+            chatAreaId={chatAreaId}
+            candidateId={row.seeker.id}
+            name={name}
+            label="Message"
+          />
         </div>
       )}
 

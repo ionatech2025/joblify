@@ -8,7 +8,7 @@ import { ChatComposer } from '@/app/components/chat/chat-composer';
 import { ClosedNotice } from '@/app/components/chat/closed-notice';
 import { Breadcrumb, ControlPanel } from '@/app/components/console/control-panel';
 import { Badge } from '@/app/components/ui/badge';
-import { LeaveChatButton, ReopenChatButton } from './leave-chat-button';
+import { LeaveChatButton } from './leave-chat-button';
 
 export const metadata = { title: 'Chat' };
 
@@ -118,11 +118,7 @@ export default async function JobseekerChatPage({ params }: { params: Params }) 
           </div>
 
           <div>
-            {h.left ? (
-              <ReopenChatButton threadId={h.threadId} />
-            ) : (
-              <LeaveChatButton threadId={h.threadId} />
-            )}
+            <LeaveChatButton threadId={h.threadId} left={h.left} />
           </div>
         </aside>
       </div>
