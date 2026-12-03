@@ -428,7 +428,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat sends racing a close (real
     const finished = await settles(moving);
     await commit();
     expect(finished).toBe(false);
-    expect(await moving).toMatchObject({ ok: false });
+    expect(await moving).toEqual({
+      ok: false,
+      error: 'This job was deleted, so its applications can no longer change.',
+    });
     const row = await db.jobApplication.findUniqueOrThrow({ where: { id: c.applicationId } });
     expect(row.status).toBe('REJECTED');
   });
