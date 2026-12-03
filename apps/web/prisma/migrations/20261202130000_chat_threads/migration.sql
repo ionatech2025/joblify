@@ -174,9 +174,15 @@ BEGIN
            ORDER BY "threadId", "createdAt" DESC, id DESC) l
    WHERE l."threadId" = t.id AND (t."lastMessageAt" IS NULL OR l."createdAt" > t."lastMessageAt");
 
+  SELECT count(*)::integer INTO unplaced
+    FROM chat_messages m
+   WHERE NOT EXISTS (SELECT 1 FROM chat_thread_messages c WHERE c.id = m.id)
+     AND NOT EXISTS (SELECT 1 FROM chat_thread_messages c WHERE c."broadcastId" = m.id);
+
   -- Steps 5 and 6 update many notifications in no particular order, as "mark all
-  -- read" does, so the two would deadlock row by row. Writers wait here instead,
-  -- for these two statements only.
+  -- read" does, so the two would deadlock row by row. Writers wait here instead.
+  -- The lock is held to commit, so nothing that grows with the messages may run
+  -- after it: the count above took 50 seconds here at 50,000 messages.
   LOCK TABLE notifications IN SHARE ROW EXCLUSIVE MODE;
 
   -- 5. Chat notifications point at the reader's own thread. Compared as text,
@@ -210,11 +216,6 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM chat_participants p
                       WHERE p."chatAreaId"::text = n.payload ->> 'chatAreaId'
                         AND p."userId" = n."userId");
-
-  SELECT count(*)::integer INTO unplaced
-    FROM chat_messages m
-   WHERE NOT EXISTS (SELECT 1 FROM chat_thread_messages c WHERE c.id = m.id)
-     AND NOT EXISTS (SELECT 1 FROM chat_thread_messages c WHERE c."broadcastId" = m.id);
 
   RETURN NEXT;
 END;

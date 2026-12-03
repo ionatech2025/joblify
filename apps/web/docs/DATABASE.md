@@ -342,7 +342,8 @@ deploy is blocked. Do not deploy a chat migration around 02:00 UTC, when retenti
 users: the two can deadlock, and one of them fails.
 
 Creating the tables locks `users`, `chat_areas` and `notifications` for moments. The copy runs in the
-next migration and blocks only notification writes, only while it rewrites their links.
+next migration, and blocks notification writes only from its last two steps to its commit: 221 ms at
+50,000 messages on a local Postgres. Do not add work after that lock that grows with the messages.
 
 After each run, check both. The second must return 0:
 
