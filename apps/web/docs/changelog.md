@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-04 — Job removal races
+
+- **A removed job keeps its candidates closed:** a company moving a rejected candidate back to
+  Shortlisted at the moment the job is removed is now refused, instead of leaving them shortlisted on
+  a job that no longer exists.
+- **Safety reviews no longer fail at night:** removing a reported job, or revoking a company, skips
+  the safety warning for deleted accounts, which the 02:00 UTC purge may be deleting at that moment.
+
 ## 2026-12-04 — Private chat threads: audit fixes
 
 - **Leaving keeps your place:** Leave chat and Reopen chat refresh the page in place, so keyboard and

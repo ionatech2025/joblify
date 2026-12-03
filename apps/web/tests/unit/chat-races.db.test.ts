@@ -49,6 +49,7 @@ import {
   sendChatMessage,
 } from '@/app/actions/chat';
 import { updateApplicantStatus } from '@/app/actions/update-applicant-status';
+import { resolveJobReport } from '@/app/actions/admin';
 import { closeOpenApplications } from '@/lib/applications/close-open';
 import { CLOSED_COPY } from '@/lib/chat/thread';
 import { chatWorld } from './helpers/chat-world';
@@ -414,6 +415,52 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat sends racing a close (real
       (await db.jobApplication.findUniqueOrThrow({ where: { id: c.applicationId } })).status,
     ).toBe('REJECTED');
   });
+
+  it('refuses a move back to Shortlisted that waited on a job removal', async () => {
+    const c = await chat();
+    await db.jobApplication.update({
+      where: { id: c.applicationId },
+      data: { status: 'REJECTED' },
+    });
+    const commit = await hold((tx) => removeJob(tx, c.jobId));
+    as(c.company);
+    const moving = updateApplicantStatus(c.applicationId, 'SHORTLISTED', 'REJECTED');
+    const finished = await settles(moving);
+    await commit();
+    expect(finished).toBe(false);
+    expect(await moving).toMatchObject({ ok: false });
+    const row = await db.jobApplication.findUniqueOrThrow({ where: { id: c.applicationId } });
+    expect(row.status).toBe('REJECTED');
+  });
+
+  // The purged applicant is on the reported job, or, when the admin also
+  // revokes the company, on another of its published jobs.
+  for (const revokeCompany of [false, true]) {
+    it(`removes a reported job${revokeCompany ? ' and revokes its company' : ''} while the nightly purge deletes an applicant`, async () => {
+      const c = await chat();
+      const admin: Person = await world.admin(`Admin${++seq}`);
+      const gone: Person = await world.seeker(`Racer${++seq}`);
+      const other = revokeCompany ? await world.job(c.company.id, `Other ${seq}`) : c;
+      await world.apply(other.jobId, gone.id, 'SUBMITTED');
+      await db.user.update({ where: { id: gone.id }, data: { deletedAt: new Date('2026-10-01') } });
+      const report = await db.jobReport.create({ data: { jobPostId: c.jobId, reason: 'SCAM' } });
+      const purge = await hold((tx) => tx.user.delete({ where: { id: gone.id } }));
+      as(admin);
+      const resolving = resolveJobReport(report.id, {
+        outcome: 'ACTIONED',
+        reason: 'Scam',
+        revokeCompany,
+      });
+      const finished = await settles(resolving);
+      await purge();
+      expect(await resolving).toMatchObject({ ok: true });
+      expect(finished).toBe(true);
+      // The live applicant is warned once.
+      expect(await db.notification.count({ where: { userId: c.seeker.id, kind: 'SYSTEM' } })).toBe(
+        1,
+      );
+    });
+  }
 
   it('takes 20 sends at once in one thread, from both sides, with none lost', async () => {
     const c = await chat();
