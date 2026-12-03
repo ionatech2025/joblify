@@ -102,13 +102,14 @@ async function payload(id: string) {
 }
 
 const ROLLBACK = new Error('rollback');
-const CATCH_UP = readFileSync(
-  'prisma/migrations/20261202140000_chat_threads_catch_up/migration.sql',
-  'utf8',
-)
-  .replaceAll(/^--.*$/gm, '')
-  .split(';')
-  .filter((sql) => sql.trim());
+/** A migration's statements, to run on the seeded rooms. */
+const migration = (name: string) =>
+  readFileSync(`prisma/migrations/${name}/migration.sql`, 'utf8')
+    .replaceAll(/^--.*$/gm, '')
+    .split(';')
+    .filter((sql) => sql.trim());
+const CATCH_UP = migration('20261202140000_chat_threads_catch_up');
+const STRAGGLERS = migration('20261203170000_chat_threads_stragglers');
 const NEWCOMER = '00000000-0000-4000-8000-00000000c0de';
 
 // Runs against the seeded rooms with one extra candidate, then undoes everything.
@@ -465,6 +466,51 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
       return newcomerThread(tx);
     });
     expect(thread.left).toBe(true);
+  });
+
+  it('copies a late room post to the candidates still in the chat, not to one closed since the switch', async () => {
+    const late = 'posted by the old build';
+    const { readers, before, after } = await withNewcomer(async (tx) => {
+      const pass = async (sql: string[]) => {
+        for (const q of sql) await tx.$executeRawUnsafe(q);
+      };
+      // Seated when the catch-up ran. Then, under the new build, which keeps no
+      // seats: Ben left, and the newcomer is in neither the process nor subscribed.
+      await tx.$executeRaw`
+        INSERT INTO chat_participants ("chatAreaId", "userId") VALUES
+          (${L.roomR}::uuid, ${L.ann}::uuid), (${L.roomR}::uuid, ${L.ben}::uuid),
+          (${L.roomR}::uuid, ${NEWCOMER}::uuid), (${L.roomV}::uuid, ${L.ivy}::uuid),
+          (${L.roomV}::uuid, ${NEWCOMER}::uuid)
+        ON CONFLICT DO NOTHING`;
+      await tx.$executeRaw`
+        INSERT INTO company_subscriptions ("companyId", "jobSeekerId", "profileType")
+        VALUES (${L.acme}::uuid, ${L.ivy}::uuid, 'VIRTUAL_INTERN')
+        ON CONFLICT DO NOTHING`;
+      await pass(CATCH_UP);
+      await tx.$executeRaw`
+        UPDATE chat_threads SET "candidateLeftAt" = now()
+         WHERE "chatAreaId" = ${L.roomR}::uuid AND "candidateId" = ${L.ben}::uuid`;
+      for (const room of [L.roomR, L.roomV]) {
+        await tx.$executeRaw`
+          INSERT INTO chat_messages ("chatAreaId", "senderId", body)
+          VALUES (${room}::uuid, ${L.acme}::uuid, ${late})`;
+      }
+      const seats = () =>
+        tx.$queryRaw<unknown[]>`
+          SELECT * FROM chat_participants WHERE "chatAreaId" IN (${rooms})
+           ORDER BY "chatAreaId", "userId"`;
+      const before = await seats();
+      await pass(STRAGGLERS);
+      const readers = await tx.$queryRaw<{ candidate: string }[]>`
+        SELECT t."candidateId" AS candidate
+          FROM chat_thread_messages m JOIN chat_threads t ON t.id = m."threadId"
+         WHERE m.body = ${late} ORDER BY t."chatAreaId"`;
+      return { readers, before, after: await seats() };
+    });
+    // Ann is shortlisted for the job, and Ivy subscribes to the company.
+    expect(readers.map((r) => r.candidate)).toEqual([L.ann, L.ivy]);
+    // The old rooms keep every seat: dropping them is a separate, approved step.
+    expect(after).toEqual(before);
   });
 
   it('stamps threads in UTC whatever the server timezone', async () => {
