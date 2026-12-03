@@ -6,7 +6,8 @@ import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import type { ApplicationStatus } from '@prisma/client';
 
-const m = vi.hoisted(() => ({ updateStatus: vi.fn(), saveNote: vi.fn() }));
+const m = vi.hoisted(() => ({ updateStatus: vi.fn(), saveNote: vi.fn(), openChat: vi.fn() }));
+vi.mock('@/app/actions/chat', () => ({ openChatThread: m.openChat }));
 vi.mock('@/app/actions/update-applicant-status', () => ({
   updateApplicantStatus: m.updateStatus,
   saveApplicantNote: m.saveNote,
@@ -41,6 +42,27 @@ afterEach(() => {
 });
 
 describe('ApplicantsBoard', () => {
+  it('offers Message only on cards in a chat stage of a job with chat on', async () => {
+    m.openChat.mockResolvedValue({ ok: true, data: undefined });
+    const applications = [
+      row('a', 'Ada', 'SHORTLISTED'),
+      row('b', 'Bo', 'VIEWED'),
+      row('c', 'Cy', 'REJECTED'),
+    ];
+    const { rerender } = render(
+      <ApplicantsBoard applications={applications} showClosed chatAreaId="area1" />,
+    );
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Message' }));
+    expect(m.openChat.mock.calls).toEqual([['area1', 's-a']]);
+
+    rerender(<ApplicantsBoard applications={applications} showClosed />);
+    expect(screen.queryByRole('button', { name: 'Message' })).toBeNull();
+    rerender(
+      <ApplicantsBoard applications={applications} showClosed readOnly chatAreaId="area1" />,
+    );
+    expect(screen.queryByRole('button', { name: 'Message' })).toBeNull();
+  });
+
   it('tells the recruiter the candidate can get these notes, instead of calling them private', () => {
     render(<ApplicantsBoard applications={[row('a', 'Ada')]} showClosed={false} />);
     const notes = screen.getByRole('textbox', {

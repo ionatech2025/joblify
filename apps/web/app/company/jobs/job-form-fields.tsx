@@ -237,7 +237,7 @@ export function JobFormFields({
                 <Checkbox
                   defaultChecked={Boolean(defaults?.createChatArea)}
                   {...register('createChatArea')}
-                  label="Create a job-specific chat area (shortlisted applicants join it automatically)"
+                  label="Turn on chat for this job (shortlisting someone opens a private conversation with them)"
                 />
                 <p className="text-fg-subtle text-[12px]">
                   Required skills are extracted from the description by AI on save, and drive
