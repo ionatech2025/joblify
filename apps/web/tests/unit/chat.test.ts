@@ -43,6 +43,8 @@ const m = vi.hoisted(() => {
     partCreate: vi.fn(),
     partDeleteMany: vi.fn(),
     threadUpsert: vi.fn(),
+    /** The last audited transaction; it rolls back if this rejects. */
+    audited: { run: undefined as unknown },
     notifCreate: vi.fn(),
     updateTag: vi.fn(),
     redirect: vi.fn((url: string) => {
@@ -78,13 +80,13 @@ vi.mock('@/lib/db', () => ({
 }));
 vi.mock('@/lib/audit', () => ({
   withAudit: (_ctx: unknown, _meta: unknown, fn: (tx: unknown) => unknown) =>
-    fn({
+    (m.audited.run = fn({
       $queryRaw: m.queryRaw,
       chatArea: { create: m.areaCreate },
       chatParticipant: { create: m.partCreate, deleteMany: m.partDeleteMany },
       chatThread: { upsert: m.threadUpsert },
       notification: { create: m.notifCreate },
-    }),
+    })),
 }));
 vi.mock('next/cache', () => ({ updateTag: m.updateTag }));
 vi.mock('next/headers', () => ({ headers: async () => new Map() }));
@@ -515,12 +517,16 @@ describe('leaveChat', () => {
       candidateLeftAt: expect.any(Date),
     });
     expect(update).toEqual({ candidateLeftAt: expect.any(Date) });
+    // The other order deadlocked with the copy into threads and a rejection.
+    expect(m.threadUpsert.mock.invocationCallOrder[0]).toBeLessThan(
+      m.partDeleteMany.mock.invocationCallOrder[0]!,
+    );
   });
 
-  it('still returns to the chats list when the seat is already gone, recording nothing', async () => {
+  it('still returns to the chats list when the seat is already gone, and records nothing', async () => {
     m.partDeleteMany.mockResolvedValue({ count: 0 });
     await expect(leaveChat(AREA_ID)).rejects.toThrow('/jobseeker/chats');
-    expect(m.threadUpsert).not.toHaveBeenCalled();
+    await expect(m.audited.run).rejects.toThrow();
   });
 
   it('is not available to a company', async () => {

@@ -418,19 +418,20 @@ export async function leaveChat(chatAreaId: string): Promise<void> {
         after: () => ({ userId: user.id }),
       },
       async (tx) => {
-        const { count } = await tx.chatParticipant.deleteMany({
-          where: { chatAreaId: id, userId: user.id },
-        });
-        // Roll back the audit row: there was no seat to remove.
-        if (count === 0) throw new NoChatSeatError();
         // The private thread that replaces this room must know, or the company
-        // could write to them again there.
+        // could write to them again there. Before the seat: the copy into
+        // threads holds thread rows, and a rejection waits on the seat.
         const candidateLeftAt = new Date();
         await tx.chatThread.upsert({
           where: { chatAreaId_candidateId: { chatAreaId: id, candidateId: user.id } },
           create: { chatAreaId: id, candidateId: user.id, candidateLeftAt },
           update: { candidateLeftAt },
         });
+        const { count } = await tx.chatParticipant.deleteMany({
+          where: { chatAreaId: id, userId: user.id },
+        });
+        // Roll back all of it: there was no seat to remove.
+        if (count === 0) throw new NoChatSeatError();
       },
     );
   } catch (err) {
