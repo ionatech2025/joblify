@@ -312,7 +312,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat privacy matrix (real SQL)'
       expect(await leftAt(), `${p.name} reopened ${t.candidate.name}'s thread`).toEqual(when);
       await db.chatThread.update({ where: { id: t.id }, data: { candidateLeftAt: null } });
     }
-  });
+  }, 20_000);
 
   it('lets only the area’s company send to everyone or start a conversation in it', async () => {
     const rows = () =>

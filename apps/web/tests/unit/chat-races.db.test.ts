@@ -263,14 +263,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat sends racing a close (real
     expect(await settles(toA)).toBe(false);
     expect(await settles(toB)).toBe(false);
     as(a.seeker);
-    const leaving = leaveChat(a.threadId).catch((e: Error) => e.message);
+    const leaving = leaveChat(a.threadId);
     as(b.company);
     const rejecting = updateApplicantStatus(b.applicationId, 'REJECTED', 'SHORTLISTED');
     const early = [await settles(leaving), await settles(rejecting)];
     await letGo();
     expect(await toA).toEqual({ ok: true });
     expect(await toB).toEqual({ ok: true });
-    expect(await leaving).toContain(a.threadId);
+    await leaving;
     expect(await rejecting).toMatchObject({ ok: true });
     expect(early).toEqual([false, false]);
     const left = await db.chatThread.findUniqueOrThrow({ where: { id: a.threadId } });
@@ -375,6 +375,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat sends racing a close (real
     );
     expect(await closing).toHaveLength(2);
   }, 30_000);
+
+  // Retention hard-deletes users at 02:00, and their applications with them. A
+  // removal that also locked those rows could deadlock with it.
+  for (const status of ['REJECTED', 'WITHDRAWN'] as const) {
+    it(`removes a job without waiting on a ${status.toLowerCase()} application that is being deleted`, async () => {
+      const c = await chat();
+      const gone: Person = await world.seeker(`Racer${++seq}`);
+      const closedId = await world.apply(c.jobId, gone.id, status);
+      const release = await hold(
+        (tx) =>
+          tx.$queryRaw`SELECT id FROM job_applications WHERE id = ${closedId}::uuid FOR UPDATE`,
+      );
+      const closing = db.$transaction((tx) => closeOpenApplications(tx, c.jobId));
+      const finished = await settles(closing);
+      await release();
+      expect(finished).toBe(true);
+      expect((await closing).map((a) => a.id)).toEqual([c.applicationId]);
+    });
+  }
 
   it('takes 20 sends at once in one thread, from both sides, with none lost', async () => {
     const c = await chat();

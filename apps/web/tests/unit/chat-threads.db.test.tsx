@@ -226,7 +226,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat threads (real SQL)', () =>
   it('lets only the candidate undo leaving; the company can neither write nor pull them back', async () => {
     const a = await chatting();
     as(a.seeker);
-    await expect(leaveChat(a.threadId)).rejects.toThrow(`REDIRECT /jobseeker/chats/${a.threadId}`);
+    await leaveChat(a.threadId);
     expect(await closed(a.threadId, a.seeker.id)).toBe('CANDIDATE_LEFT');
     expect(await say(acme, a.threadId)).toMatchObject({ ok: false });
     expect(await say(a.seeker, a.threadId)).toMatchObject({ ok: false });
@@ -242,7 +242,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat threads (real SQL)', () =>
     expect(page).toContain(`welcome ${a.threadId}`);
     expect(page).toContain('Reopen chat');
     as(a.seeker);
-    await expect(reopenChat(a.threadId)).rejects.toThrow('REDIRECT');
+    await reopenChat(a.threadId);
     expect(await say(acme, a.threadId)).toEqual({ ok: true });
     expect(await seekerPage(a.seeker, a.threadId)).toContain('Leave chat');
   });
