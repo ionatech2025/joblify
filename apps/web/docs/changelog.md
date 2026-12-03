@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — Private chat threads: late room posts
+
+- **What the old build wrote during the switch:** it served until deploy 2 finished building, so a
+  message it took in those minutes was only in the old room. Migration
+  `20261203170000_chat_threads_stragglers` copies those into the private conversations, and gives no
+  copy to a candidate who left, left the process or unsubscribed since. The old rooms are unchanged.
+
 ## 2026-12-03 — Private chat threads, deploy 2: the switch
 
 - **One private conversation per candidate:** a job chat, and a virtual-intern chat, is now between
