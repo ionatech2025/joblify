@@ -63,10 +63,10 @@ real traffic.
 10. **Run `next build`/e2e with real Clerk + DB secrets** — this pass verified everything that can be
     verified without them (unit, type, lint, build, bundle budget). Authenticated Playwright suites
     still self-skip without `E2E_*`.
-11. **Remove stale job chat seats** (added 2026-11-14). Candidates rejected before the chat-seat rule
-    shipped, and seekers added under the old `addChatParticipant`, still sit in job chat areas. After the
-    deploy, run `bun run scripts/cleanup-stale-chat-seats.ts` against production, read the report, then
-    rerun it with `--apply`. See [OPERATIONS.md](./OPERATIONS.md#common-runbook-plays).
+11. **Private chat threads, deploys 2 and 3** (added 2026-12-03; replaces the stale-seat cleanup,
+    whose seats no code reads any more). Run the post-deploy step in
+    [OPERATIONS.md](./OPERATIONS.md#common-runbook-plays) when deploy 2 goes live. Deploy 3 drops the
+    shared rooms and their history, so the owner decides when, after a Neon snapshot and 7 days.
 
 ### Found by the live verification, not fixed in code (2026-10-10)
 
@@ -462,7 +462,7 @@ Don't sneak these into V1. They land after Week 12 cutover + 4-week stability pe
 
 | Feature                                                        | Why deferred                                                                                                                           | Notes                                                                                                                                                                                                                                               |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Realtime chat transport                                        | Chat areas (job-specific + virtual-intern) shipped 2026-07-03 as request/response Server Actions                                       | Only the push transport (SSE/WebSocket) remains deferred; messages currently appear on submit/reload                                                                                                                                                |
+| Realtime chat transport                                        | Chat (private threads since 2026-12-03) is request/response Server Actions                                                              | Only the push transport (SSE/WebSocket) remains deferred; an open thread polls                                                                                                                                                                      |
 | Recruiter AI screening summaries                               | Most expensive AI feature                                                                                                              | Defer until paying recruiter customers exist                                                                                                                                                                                                        |
 | Saved-search alerts with diff                                  | Cron + diff complexity                                                                                                                 | V1 has a simple daily digest of new jobs                                                                                                                                                                                                            |
 | AI vector reranking on search                                  | Marginal gain at 10k MAU                                                                                                               | Add when search CTR plateaus                                                                                                                                                                                                                        |

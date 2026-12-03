@@ -1,139 +1,153 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import type * as AuthModule from '@/lib/auth';
+import type * as ThreadModule from '@/lib/chat/thread';
+import { messageForm } from './helpers/message-form';
 
-// Chat areas (JOB_UC_11-14 / flowchart chat flows): companies open a
-// job-specific or virtual-intern chat area, add seekers, and everyone in an
-// area can post messages. openJobChatArea / openVirtualInternChatArea redirect
-// into the area on success.
+// The chat actions as shells: who may call them, what they refuse, and what
+// they hand to lib/chat/thread.ts, whose own queries the *.db.test suites check.
 
 const m = vi.hoisted(() => {
-  class AuthError extends Error {
-    code: string;
-    constructor(code: string) {
-      super(code);
-      this.name = 'AuthError';
-      this.code = code;
-    }
-  }
-  class RedirectError extends Error {
-    constructor(public url: string) {
-      super(url);
-      this.name = 'RedirectError';
-    }
-  }
+  class AuthError extends Error {}
+  class NotVerified extends Error {}
   return {
     AuthError,
-    RedirectError,
+    NotVerified,
     requireRole: vi.fn(),
     requireUser: vi.fn(),
     chatMessageLimit: vi.fn(),
+    lockVerified: vi.fn(),
     jobFindFirst: vi.fn(),
     areaFindUnique: vi.fn(),
     areaFindFirst: vi.fn(),
-    companyFindUnique: vi.fn(),
-    userFindFirst: vi.fn(),
-    partFindUnique: vi.fn(),
-    appFindFirst: vi.fn(),
-    subFindUnique: vi.fn(),
-    queryRaw: vi.fn(),
-    msgCreate: vi.fn(),
-    areaUpdate: vi.fn(),
-    transaction: vi.fn(),
     areaCreate: vi.fn(),
-    partCreate: vi.fn(),
-    partDeleteMany: vi.fn(),
-    threadUpsert: vi.fn(),
-    /** The last audited transaction; it rolls back if this rejects. */
-    audited: { run: undefined as unknown },
+    companyFindUnique: vi.fn(),
+    threadUpdateMany: vi.fn(),
     notifCreate: vi.fn(),
+    recordAudit: vi.fn(),
+    withAudit: vi.fn(),
+    findThread: vi.fn(),
+    lockForSend: vi.fn(),
+    companyArea: vi.fn(),
+    areaThreads: vi.fn(),
+    ensureThread: vi.fn(),
+    appendMessage: vi.fn(),
+    notifyChatMessage: vi.fn(),
     updateTag: vi.fn(),
-    redirect: vi.fn((url: string) => {
-      throw new RedirectError(url);
-    }),
+    warn: vi.fn(),
   };
 });
 
-vi.mock('@/lib/auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof AuthModule>();
-  return {
-    ...actual,
-    requireRole: m.requireRole,
-    requireUser: m.requireUser,
-    AuthError: m.AuthError,
-  };
-});
+const tx = {
+  chatArea: { create: m.areaCreate },
+  chatThread: { updateMany: m.threadUpdateMany },
+  notification: { create: m.notifCreate },
+};
+
+vi.mock('@/lib/auth', async (original) => ({
+  ...(await original<typeof AuthModule>()),
+  requireRole: m.requireRole,
+  requireUser: m.requireUser,
+  AuthError: m.AuthError,
+}));
 vi.mock('@/lib/ratelimit', () => ({ chatMessageLimit: m.chatMessageLimit }));
-vi.mock('@/lib/observability/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
+vi.mock('@/lib/observability/logger', () => ({ logger: { info: vi.fn(), warn: m.warn } }));
+vi.mock('@/lib/companies/verified', () => ({
+  lockVerified: m.lockVerified,
+  NotVerified: m.NotVerified,
+}));
 vi.mock('@/lib/db', () => ({
   db: {
     jobPost: { findFirst: m.jobFindFirst },
-    chatArea: { findUnique: m.areaFindUnique, findFirst: m.areaFindFirst, update: m.areaUpdate },
+    chatArea: { findUnique: m.areaFindUnique, findFirst: m.areaFindFirst },
     companyProfile: { findUnique: m.companyFindUnique },
-    user: { findFirst: m.userFindFirst },
-    jobApplication: { findFirst: m.appFindFirst },
-    companySubscription: { findUnique: m.subFindUnique },
-    chatParticipant: { findUnique: m.partFindUnique },
-    chatMessage: { create: m.msgCreate },
-    $queryRaw: m.queryRaw,
-    $transaction: m.transaction,
+    $transaction: (fn: (t: typeof tx) => unknown) => fn(tx),
   },
 }));
-vi.mock('@/lib/audit', () => ({
-  withAudit: (_ctx: unknown, _meta: unknown, fn: (tx: unknown) => unknown) =>
-    (m.audited.run = fn({
-      $queryRaw: m.queryRaw,
-      chatArea: { create: m.areaCreate },
-      chatParticipant: { create: m.partCreate, deleteMany: m.partDeleteMany },
-      chatThread: { upsert: m.threadUpsert },
-      notification: { create: m.notifCreate },
-    })),
+vi.mock('@/lib/audit', () => ({ withAudit: m.withAudit, recordAudit: m.recordAudit }));
+vi.mock('@/lib/chat/thread', async (original) => ({
+  ...(await original<typeof ThreadModule>()),
+  findThread: m.findThread,
+  lockForSend: m.lockForSend,
+  companyArea: m.companyArea,
+  areaThreads: m.areaThreads,
+  ensureThread: m.ensureThread,
+  appendMessage: m.appendMessage,
+  notifyChatMessage: m.notifyChatMessage,
 }));
 vi.mock('next/cache', () => ({ updateTag: m.updateTag }));
-vi.mock('next/headers', () => ({ headers: async () => new Map() }));
-vi.mock('next/navigation', () => ({ redirect: m.redirect }));
+vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
+vi.mock('next/navigation', () => ({
+  redirect: (url: string) => {
+    throw new Error(`REDIRECT ${url}`);
+  },
+  unstable_rethrow: () => {},
+}));
 
 import {
+  addVirtualInternToChat,
+  leaveChat,
+  openChatThread,
   openJobChatArea,
   openVirtualInternChatArea,
-  addChatParticipant,
-  addVirtualInternToChat,
+  reopenChat,
   sendChatMessage,
-  leaveChat,
 } from '@/app/actions/chat';
+import { CLOSED_COPY } from '@/lib/chat/thread';
+
+const AREA = {
+  id: 'area1',
+  kind: 'JOB',
+  title: 'Engineer',
+  companyId: 'company1',
+  company: {
+    deletedAt: null,
+    companyProfile: { companyName: 'Acme', verificationStatus: 'VERIFIED' },
+  },
+  jobPost: { id: 'job1', deletedAt: null, reports: [] },
+};
+const thread = (party: 'COMPANY' | 'CANDIDATE', closed: string | null = null) => ({
+  id: 'thread1',
+  candidateId: 'seeker1',
+  candidate: { id: 'seeker1', firstName: 'Ada', lastName: null },
+  chatArea: AREA,
+  party,
+  closed,
+});
+const started = (created: boolean) => ({
+  ok: true,
+  created,
+  thread: { id: 'thread1', chatAreaId: 'area1' },
+});
+const send = (body: string, kind?: string, link?: string) =>
+  sendChatMessage({ threadId: 'thread1' }, null, messageForm(body, kind, link));
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   m.requireRole.mockResolvedValue({ id: 'company1', plan: 'PRO' });
-  m.requireUser.mockResolvedValue({ id: 'seeker1' });
+  m.requireUser.mockResolvedValue({ id: 'company1' });
   m.chatMessageLimit.mockResolvedValue({ success: true });
   m.jobFindFirst.mockResolvedValue({ id: 'job1', title: 'Engineer' });
   m.areaFindUnique.mockResolvedValue(null);
   m.areaFindFirst.mockResolvedValue(null);
   m.companyFindUnique.mockResolvedValue({ companyName: 'Acme' });
-  m.userFindFirst.mockResolvedValue({
-    id: 'seeker1',
-    jobSeekerProfile: { profileType: 'EMPLOYABLE' },
-  });
-  m.partFindUnique.mockResolvedValue(null);
-  m.subFindUnique.mockResolvedValue(null);
-  m.areaCreate.mockResolvedValue({ id: 'area1' });
-  m.partCreate.mockResolvedValue({});
-  m.notifCreate.mockResolvedValue({});
-  m.msgCreate.mockReturnValue({ __op: 'msg' });
-  m.areaUpdate.mockReturnValue({ __op: 'bump' });
-  m.transaction.mockResolvedValue([]);
+  m.notifyChatMessage.mockImplementation(async (rows: { userId: string }[]) =>
+    rows.map((r) => r.userId),
+  );
+  m.withAudit.mockImplementation((_ctx: unknown, _meta: unknown, fn: (t: typeof tx) => unknown) =>
+    fn(tx),
+  );
 });
 
 describe('openJobChatArea', () => {
   it('propagates the auth error for non-companies', async () => {
     m.requireRole.mockRejectedValue(new m.AuthError('FORBIDDEN'));
-    await expect(openJobChatArea('job1')).rejects.toThrow();
+    await expect(openJobChatArea('job1')).rejects.toThrow('FORBIDDEN');
     expect(m.areaCreate).not.toHaveBeenCalled();
   });
 
   it("rejects opening a chat area on another company's job", async () => {
     m.jobFindFirst.mockResolvedValue(null);
-    await expect(openJobChatArea('job1')).rejects.toThrow();
+    await expect(openJobChatArea('job1')).rejects.toThrow('FORBIDDEN');
     expect(m.areaCreate).not.toHaveBeenCalled();
   });
 
@@ -143,15 +157,15 @@ describe('openJobChatArea', () => {
     expect(m.areaCreate).not.toHaveBeenCalled();
   });
 
-  it('creates the job area (company joined) on first use and redirects in', async () => {
+  it('creates the job area on first use and redirects in', async () => {
     m.areaCreate.mockResolvedValue({ id: 'area2' });
     await expect(openJobChatArea('job1')).rejects.toThrow('/company/chats/area2');
-    const data = m.areaCreate.mock.calls[0]![0].data;
-    expect(data.kind).toBe('JOB');
-    expect(data.companyId).toBe('company1');
-    expect(data.jobPostId).toBe('job1');
-    expect(data.title).toBe('Engineer');
-    expect(data.participants.create).toEqual({ userId: 'company1' });
+    expect(m.areaCreate.mock.calls[0]![0].data).toEqual({
+      kind: 'JOB',
+      companyId: 'company1',
+      jobPostId: 'job1',
+      title: 'Engineer',
+    });
   });
 });
 
@@ -165,373 +179,321 @@ describe('openVirtualInternChatArea', () => {
   it('creates a single VI area titled from the company name', async () => {
     m.areaCreate.mockResolvedValue({ id: 'vi2' });
     await expect(openVirtualInternChatArea()).rejects.toThrow('/company/chats/vi2');
-    const data = m.areaCreate.mock.calls[0]![0].data;
-    expect(data.kind).toBe('VIRTUAL_INTERN');
-    expect(data.title).toContain('Acme');
-    expect(data.participants.create).toEqual({ userId: 'company1' });
+    expect(m.areaCreate.mock.calls[0]![0].data).toEqual({
+      kind: 'VIRTUAL_INTERN',
+      companyId: 'company1',
+      title: expect.stringContaining('Acme'),
+    });
   });
 });
 
-describe('addChatParticipant', () => {
+describe('openChatThread', () => {
   beforeEach(() => {
-    m.areaFindFirst.mockResolvedValue({
-      id: 'area1',
-      kind: 'JOB',
-      title: 'Engineer',
-      jobPostId: 'job1',
-    });
-    m.appFindFirst.mockResolvedValue({ id: 'app1' });
-    m.queryRaw.mockResolvedValue([{ id: 'app1' }]);
+    m.companyArea.mockResolvedValue(AREA);
+    m.ensureThread.mockResolvedValue(started(true));
   });
 
-  it("refuses an applicant who isn't shortlisted (or further) for the area's job", async () => {
-    m.appFindFirst.mockResolvedValue(null);
-    expect(await addChatParticipant('area1', 'seeker1')).toMatchObject({
-      ok: false,
-      error: expect.stringMatching(/shortlisted/),
+  it('opens the conversation, tells the candidate, and records who was added', async () => {
+    await expect(openChatThread('area1', 'seeker1')).rejects.toThrow(
+      'REDIRECT /company/chats/area1/thread1',
+    );
+    expect(m.notifCreate.mock.calls[0]![0].data).toMatchObject({
+      userId: 'seeker1',
+      kind: 'CHAT_AREA_ADDED',
+      payload: { chatThreadId: 'thread1', areaId: 'area1' },
     });
-    expect(m.appFindFirst.mock.calls[0]![0].where).toMatchObject({
-      jobPostId: 'job1',
-      jobSeekerId: 'seeker1',
-      status: { in: ['SHORTLISTED', 'INTERVIEW_SCHEDULED', 'OFFER_EXTENDED', 'HIRED'] },
+    expect(m.recordAudit.mock.calls[0]![2]).toMatchObject({
+      action: 'CHAT_PARTICIPANT_ADDED',
+      entity: 'chat_thread',
+      entityId: 'thread1',
     });
-    expect(m.partCreate).not.toHaveBeenCalled();
+    expect(m.updateTag).toHaveBeenCalledTimes(1);
   });
 
-  it('adds no seat when the application leaves the chat stages before the seat is written', async () => {
-    m.queryRaw.mockResolvedValue([]);
-    expect(await addChatParticipant('area1', 'seeker1')).toMatchObject({
-      ok: false,
-      error: expect.stringMatching(/shortlisted/),
-    });
-    expect(m.queryRaw.mock.calls[0]![0].join('?')).toMatch(/FOR UPDATE/);
-    expect(m.partCreate).not.toHaveBeenCalled();
+  it('goes to an existing conversation without telling or recording anyone again', async () => {
+    m.ensureThread.mockResolvedValue(started(false));
+    await expect(openChatThread('area1', 'seeker1')).rejects.toThrow(
+      '/company/chats/area1/thread1',
+    );
     expect(m.notifCreate).not.toHaveBeenCalled();
-    expect(m.updateTag).not.toHaveBeenCalled();
+    expect(m.recordAudit).not.toHaveBeenCalled();
   });
 
-  it('propagates the auth error for non-companies', async () => {
-    m.requireRole.mockRejectedValue(new m.AuthError('FORBIDDEN'));
-    await expect(addChatParticipant('area1', 'seeker1')).rejects.toThrow();
-    expect(m.partCreate).not.toHaveBeenCalled();
-  });
-
-  it('requires a Pro plan (JOB_UC_14.0 outreach action)', async () => {
+  it('is a premium action, for the area’s own company', async () => {
     m.requireRole.mockResolvedValue({ id: 'company1', plan: 'FREE' });
-    await expect(addChatParticipant('area1', 'seeker1')).rejects.toThrow('UPGRADE_REQUIRED');
-    expect(m.partCreate).not.toHaveBeenCalled();
+    await expect(openChatThread('area1', 'seeker1')).rejects.toThrow('UPGRADE_REQUIRED');
+    m.requireRole.mockRejectedValue(new m.AuthError('FORBIDDEN'));
+    await expect(openChatThread('area1', 'seeker1')).rejects.toThrow('FORBIDDEN');
+    m.requireRole.mockResolvedValue({ id: 'company1', plan: 'PRO' });
+    m.companyArea.mockResolvedValue(null);
+    await expect(openChatThread('area1', 'seeker1')).rejects.toThrow('FORBIDDEN');
+    expect(m.ensureThread).not.toHaveBeenCalled();
   });
 
-  it("rejects adding to another company's area (tenancy)", async () => {
-    m.areaFindFirst.mockResolvedValue(null);
-    await expect(addChatParticipant('area1', 'seeker1')).rejects.toThrow();
-    expect(m.partCreate).not.toHaveBeenCalled();
-  });
-
-  it('rejects when the target is not a job seeker', async () => {
-    m.userFindFirst.mockResolvedValue(null);
-    expect(await addChatParticipant('area1', 'seeker1')).toMatchObject({
+  it('refuses a company whose verification was revoked meanwhile', async () => {
+    m.lockVerified.mockRejectedValue(new m.NotVerified());
+    expect(await openChatThread('area1', 'seeker1')).toMatchObject({
       ok: false,
-      error: expect.stringMatching('Job seeker not found'),
+      error: expect.stringMatching(/verified/),
     });
-    expect(m.partCreate).not.toHaveBeenCalled();
+    expect(m.ensureThread).not.toHaveBeenCalled();
   });
 
-  it('only lets virtual interns into a VI area', async () => {
-    m.areaFindFirst.mockResolvedValue({ id: 'vi1', kind: 'VIRTUAL_INTERN', title: 'VI' });
-    m.userFindFirst.mockResolvedValue({
-      id: 'seeker1',
-      jobSeekerProfile: { profileType: 'EMPLOYABLE' },
-    });
-    expect(await addChatParticipant('vi1', 'seeker1')).toMatchObject({
-      ok: false,
-      error: expect.stringMatching('virtual-intern'),
-    });
-    expect(m.partCreate).not.toHaveBeenCalled();
-  });
+  it.each([
+    ['JOB_REMOVED', { deletedAt: new Date(), reports: [] }],
+    ['JOB_MODERATED', { deletedAt: new Date(), reports: [{ id: 'r1' }] }],
+  ] as const)(
+    'refuses on a closed job (%s) before looking at the candidate',
+    async (reason, job) => {
+      m.companyArea.mockResolvedValue({ ...AREA, jobPost: { id: 'job1', ...job } });
+      expect(await openChatThread('area1', 'seeker1')).toEqual({
+        ok: false,
+        error: CLOSED_COPY[reason].COMPANY,
+      });
+      expect(m.ensureThread).not.toHaveBeenCalled();
+    },
+  );
 
-  // The directory offered "Add to VI chat" on every public virtual intern, so a
-  // company could seat a stranger in its group chat without asking.
-  it('refuses a virtual intern who does not subscribe to the company as one', async () => {
-    m.areaFindFirst.mockResolvedValue({ id: 'vi1', kind: 'VIRTUAL_INTERN', title: 'VI' });
-    m.userFindFirst.mockResolvedValue({
-      id: 'seeker1',
-      jobSeekerProfile: { profileType: 'VIRTUAL_INTERN' },
-    });
-    m.subFindUnique.mockResolvedValue(null);
-    expect(await addChatParticipant('vi1', 'seeker1')).toMatchObject({
+  it('returns the reason when the candidate cannot be messaged', async () => {
+    m.ensureThread.mockResolvedValue({ ok: false, error: 'Not shortlisted.' });
+    expect(await openChatThread('area1', 'seeker1')).toEqual({
       ok: false,
-      error: expect.stringMatching(/subscribe/),
+      error: 'Not shortlisted.',
     });
-    expect(m.subFindUnique.mock.calls[0]![0].where).toEqual({
-      companyId_jobSeekerId_profileType: {
-        companyId: 'company1',
-        jobSeekerId: 'seeker1',
-        profileType: 'VIRTUAL_INTERN',
-      },
-    });
-    expect(m.partCreate).not.toHaveBeenCalled();
     expect(m.notifCreate).not.toHaveBeenCalled();
   });
+});
 
-  it('seats a virtual intern who subscribes to the company as one', async () => {
-    m.areaFindFirst.mockResolvedValue({ id: 'vi1', kind: 'VIRTUAL_INTERN', title: 'VI' });
-    m.userFindFirst.mockResolvedValue({
-      id: 'seeker1',
-      jobSeekerProfile: { profileType: 'VIRTUAL_INTERN' },
-    });
-    m.subFindUnique.mockResolvedValue({ id: 'sub1' });
-    expect(await addChatParticipant('vi1', 'seeker1')).toEqual({ ok: true, data: undefined });
-    expect(m.partCreate).toHaveBeenCalledWith({ data: { chatAreaId: 'vi1', userId: 'seeker1' } });
-  });
-
-  it('is idempotent when the seeker is already a participant', async () => {
-    m.partFindUnique.mockResolvedValue({ chatAreaId: 'area1' });
-    await addChatParticipant('area1', 'seeker1');
-    expect(m.partCreate).not.toHaveBeenCalled();
-  });
-
-  it('adds the seeker, notifies them, and invalidates their cache', async () => {
-    await addChatParticipant('area1', 'seeker1');
-    expect(m.partCreate).toHaveBeenCalledWith({ data: { chatAreaId: 'area1', userId: 'seeker1' } });
-    const notif = m.notifCreate.mock.calls[0]![0].data;
-    expect(notif.userId).toBe('seeker1');
-    expect(notif.kind).toBe('CHAT_AREA_ADDED');
-    expect(notif.payload.chatAreaId).toBe('area1');
-    expect(m.updateTag).toHaveBeenCalledWith('user:seeker1:notifications');
-  });
-
-  it('addVirtualInternToChat enforces Pro before creating an area and forwards the ActionResult', async () => {
+describe('addVirtualInternToChat', () => {
+  it('enforces Pro before creating an area and forwards the refusal', async () => {
     m.requireRole.mockResolvedValue({ id: 'company1', plan: 'FREE' });
     await expect(addVirtualInternToChat('seeker1')).rejects.toThrow('UPGRADE_REQUIRED');
     expect(m.areaCreate).not.toHaveBeenCalled();
 
     m.requireRole.mockResolvedValue({ id: 'company1', plan: 'PRO' });
-    m.areaFindFirst.mockResolvedValue({ id: 'vi1', kind: 'VIRTUAL_INTERN', title: 'VI' });
-    m.userFindFirst.mockResolvedValue(null);
-    expect(await addVirtualInternToChat('seeker1')).toMatchObject({
+    m.areaFindFirst.mockResolvedValue({ id: 'area1' });
+    m.companyArea.mockResolvedValue({ ...AREA, kind: 'VIRTUAL_INTERN' });
+    m.ensureThread.mockResolvedValue({ ok: false, error: 'Job seeker not found.' });
+    expect(await addVirtualInternToChat('seeker1')).toEqual({
       ok: false,
-      error: expect.stringMatching('Job seeker not found'),
+      error: 'Job seeker not found.',
     });
+    m.ensureThread.mockResolvedValue(started(true));
+    expect(await addVirtualInternToChat('seeker1')).toMatchObject({ ok: true });
   });
 });
 
-// The caller's seat, with the area facts sendChatMessage checks.
-function seat(jobDeletedAt: Date | null = null, verificationStatus = 'VERIFIED') {
-  return {
-    chatArea: {
-      companyId: 'company1',
-      company: { companyProfile: { verificationStatus } },
-      jobPost: { deletedAt: jobDeletedAt },
-    },
-  };
-}
-
 describe('sendChatMessage', () => {
-  // A seat goes away routinely (rejection, withdrawal, leaving). A thrown error
-  // reaches the composer redacted, where it read as "check your connection".
-  it('tells a caller whose seat is gone that they lost access, without sending', async () => {
-    m.partFindUnique.mockResolvedValue(null);
-    const fd = new FormData();
-    fd.set('body', 'hello');
-    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({
+  it('tells someone with no such thread that they have no access, and writes nothing', async () => {
+    m.findThread.mockResolvedValue(null);
+    expect(await send('hello')).toEqual({
       ok: false,
       error: 'You no longer have access to this chat.',
     });
-    expect(m.msgCreate).not.toHaveBeenCalled();
-  });
-
-  // An admin removes a fraudulent job; its company must not keep messaging the
-  // shortlist in the same room.
-  it.each([
-    ['the company', 'company1'],
-    ['a candidate', 'seeker1'],
-  ])('refuses %s a send into the chat of a removed job', async (_who, id) => {
-    m.requireUser.mockResolvedValue({ id });
-    m.partFindUnique.mockResolvedValue(seat(new Date('2026-11-20T00:00:00Z')));
-    const fd = new FormData();
-    fd.set('body', 'Still hiring, send the fee to this number.');
-    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({
+    m.companyArea.mockResolvedValue(null);
+    expect(await sendChatMessage({ everyoneIn: 'area1' }, null, messageForm('hi'))).toEqual({
       ok: false,
-      error: expect.stringMatching(/job was removed/i),
+      error: 'You no longer have access to this chat.',
     });
-    expect(m.msgCreate).not.toHaveBeenCalled();
-    expect(m.transaction).not.toHaveBeenCalled();
+    expect(m.appendMessage).not.toHaveBeenCalled();
   });
 
-  // An admin revokes a company caught running a scam. Its job rooms and its
-  // virtual-intern room must stop carrying messages at once, or it keeps
-  // working the people it already reached.
-  it.each([
-    ['the company', 'REJECTED', 'company1'],
-    ['a candidate', 'REJECTED', 'seeker1'],
-    ['the company', 'PENDING', 'company1'],
-  ])('refuses %s a send into the chat of a %s company', async (_who, status, id) => {
-    m.requireUser.mockResolvedValue({ id });
-    m.partFindUnique.mockResolvedValue(seat(null, status));
-    const fd = new FormData();
-    fd.set('body', 'Send the onboarding fee to this number.');
-    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({
-      ok: false,
-      error: expect.stringMatching(/no longer verified/i),
-    });
-    expect(m.msgCreate).not.toHaveBeenCalled();
-    expect(m.transaction).not.toHaveBeenCalled();
-  });
+  it.each(['COMPANY', 'CANDIDATE'] as const)(
+    'tells the %s why a closed thread takes no message, and writes nothing',
+    async (party) => {
+      m.findThread.mockResolvedValue(thread(party, 'JOB_MODERATED'));
+      expect(await send('hello')).toEqual({
+        ok: false,
+        error: CLOSED_COPY.JOB_MODERATED[party],
+      });
+      expect(m.appendMessage).not.toHaveBeenCalled();
+    },
+  );
 
-  it('returns { ok: false } instead of throwing when the send-rate limit trips', async () => {
+  it('returns instead of throwing when the send-rate limit trips', async () => {
     m.chatMessageLimit.mockResolvedValue({ success: false });
-    const fd = new FormData();
-    fd.set('body', 'spam');
-    // Expected failure: the composer shows this inline and keeps the draft —
-    // a throw here would swap the whole page for the error boundary.
-    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({
+    expect(await send('spam')).toMatchObject({
       ok: false,
-      error: expect.stringMatching(/too quickly/i),
+      error: expect.stringMatching(/quickly/),
     });
-    expect(m.msgCreate).not.toHaveBeenCalled();
-    expect(m.transaction).not.toHaveBeenCalled();
+    expect(m.findThread).not.toHaveBeenCalled();
   });
 
-  it('returns { ok: false } for an empty message body', async () => {
-    m.partFindUnique.mockResolvedValue(seat());
-    const fd = new FormData();
-    fd.set('body', '   ');
-    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({
+  it.each([
+    ['an empty body', '   ', undefined, undefined, /empty/i],
+    ['a body over the limit', 'x'.repeat(4001), undefined, undefined, /./],
+    ['a script link', 'see', 'MATERIAL', 'javascript:alert(1)', /./],
+    ['a plain-http link', 'see', 'MATERIAL', 'http://x.test/a', /https/],
+    ['a link that hides its host', 'see', 'MATERIAL', 'https://a:b@x.test/a', /https/],
+    ['an unknown kind', 'see', 'SYSTEM', undefined, /./],
+  ])('refuses %s', async (_what, body, kind, link, error) => {
+    m.findThread.mockResolvedValue(thread('COMPANY'));
+    expect(await send(body, kind, link)).toEqual({
       ok: false,
-      error: expect.stringMatching(/empty/i),
+      error: expect.stringMatching(error),
     });
-    expect(m.msgCreate).not.toHaveBeenCalled();
+    expect(m.appendMessage).not.toHaveBeenCalled();
   });
 
-  it('posts a TEXT message, bumps the area for recency, and returns { ok: true }', async () => {
-    m.partFindUnique.mockResolvedValue(seat());
-    const fd = new FormData();
-    fd.set('body', 'Welcome to the team');
-    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({ ok: true });
-    const data = m.msgCreate.mock.calls[0]![0].data;
-    expect(data).toMatchObject({
-      chatAreaId: 'area1',
-      senderId: 'seeker1',
-      kind: 'TEXT',
-      body: 'Welcome to the team',
-      attachmentUrl: null,
-    });
-    expect(m.areaUpdate).toHaveBeenCalledWith({
-      where: { id: 'area1' },
-      data: { updatedAt: expect.any(Date) },
-    });
-    expect(m.transaction).toHaveBeenCalledTimes(1);
-  });
-
-  it('carries the attachment link on a MATERIAL message from the company', async () => {
-    m.requireUser.mockResolvedValue({ id: 'company1' });
-    m.partFindUnique.mockResolvedValue(seat());
-    const fd = new FormData();
-    fd.set('body', 'Prep material');
-    fd.set('kind', 'MATERIAL');
-    fd.set('attachmentUrl', 'https://files.example.com/prep.pdf');
-    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({ ok: true });
-    const data = m.msgCreate.mock.calls[0]![0].data;
-    expect(data.kind).toBe('MATERIAL');
-    expect(data.attachmentUrl).toBe('https://files.example.com/prep.pdf');
-  });
-
-  // One room per job holds every shortlisted candidate. A candidate who could
-  // send these kinds could pose as the employer to all the others, which is how
-  // a fake "interview fee" message reaches a whole shortlist.
-  it.each(['INTERVIEW_DETAILS', 'MATERIAL'])('refuses %s from a candidate', async (kind) => {
-    m.partFindUnique.mockResolvedValue(seat());
-    const fd = new FormData();
-    fd.set('body', 'HR here. Pay the 50 USD onboarding fee before your interview.');
-    fd.set('kind', kind);
-    fd.set('attachmentUrl', 'https://acme-careers-onboarding.example/pay');
-    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({
-      ok: false,
-      error: expect.stringMatching(/only the employer/i),
-    });
-    expect(m.msgCreate).not.toHaveBeenCalled();
-    expect(m.transaction).not.toHaveBeenCalled();
-  });
-
-  // The company posts interview details and next steps here; a candidate who
-  // is not looking at the room must still hear about them.
-  it('tells everyone else in the room when the company posts', async () => {
-    m.requireUser.mockResolvedValue({ id: 'company1' });
-    m.partFindUnique.mockResolvedValue(seat());
-    m.queryRaw.mockResolvedValue([{ userId: 'seeker1' }, { userId: 'seeker2' }]);
-    const fd = new FormData();
-    fd.set('body', 'Interview on Friday at 10:00.');
-    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({ ok: true });
-    expect(m.updateTag).toHaveBeenCalledWith('user:seeker1:notifications');
-    expect(m.updateTag).toHaveBeenCalledWith('user:seeker2:notifications');
-  });
-
-  it('notifies nobody when a candidate posts', async () => {
-    m.partFindUnique.mockResolvedValue(seat());
-    const fd = new FormData();
-    fd.set('body', 'Thank you!');
-    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({ ok: true });
-    expect(m.updateTag).not.toHaveBeenCalled();
-  });
-
-  it('lets the company send interview details', async () => {
-    m.requireUser.mockResolvedValue({ id: 'company1' });
-    m.partFindUnique.mockResolvedValue(seat());
-    const fd = new FormData();
-    fd.set('body', 'Interview on Friday at 10:00, Plot 4 Kampala Road.');
-    fd.set('kind', 'INTERVIEW_DETAILS');
-    await expect(sendChatMessage('area1', null, fd)).resolves.toEqual({ ok: true });
-    expect(m.msgCreate.mock.calls[0]![0].data).toMatchObject({
-      senderId: 'company1',
-      kind: 'INTERVIEW_DETAILS',
-    });
-  });
-});
-
-describe('leaveChat', () => {
-  const AREA_ID = '6f1c1a52-2b9e-4d53-9a7e-3c1f0e8b2d11';
-
-  beforeEach(() => {
-    m.requireRole.mockResolvedValue({ id: 'seeker1' });
-    m.partDeleteMany.mockResolvedValue({ count: 1 });
-  });
-
-  it("removes only the caller's own seat and returns them to their chats list", async () => {
-    await expect(leaveChat(AREA_ID)).rejects.toThrow('/jobseeker/chats');
-    expect(m.requireRole).toHaveBeenCalledWith('JOB_SEEKER');
-    expect(m.partDeleteMany).toHaveBeenCalledWith({
-      where: { chatAreaId: AREA_ID, userId: 'seeker1' },
-    });
-  });
-
-  it('records the departure on their private thread, so it opens closed', async () => {
-    await expect(leaveChat(AREA_ID)).rejects.toThrow('/jobseeker/chats');
-    const { where, create, update } = m.threadUpsert.mock.calls[0]![0];
-    expect(where).toEqual({
-      chatAreaId_candidateId: { chatAreaId: AREA_ID, candidateId: 'seeker1' },
-    });
-    expect(create).toEqual({
-      chatAreaId: AREA_ID,
-      candidateId: 'seeker1',
-      candidateLeftAt: expect.any(Date),
-    });
-    expect(update).toEqual({ candidateLeftAt: expect.any(Date) });
-    // The other order deadlocked with the copy into threads and a rejection.
-    expect(m.threadUpsert.mock.invocationCallOrder[0]).toBeLessThan(
-      m.partDeleteMany.mock.invocationCallOrder[0]!,
+  it('writes a company message to its one thread and tells the candidate', async () => {
+    m.findThread.mockResolvedValue(thread('COMPANY'));
+    expect(await send('Welcome', 'INTERVIEW_DETAILS')).toEqual({ ok: true });
+    expect(m.appendMessage).toHaveBeenCalledWith(
+      tx,
+      ['thread1'],
+      'company1',
+      { kind: 'INTERVIEW_DETAILS', body: 'Welcome', attachmentUrl: null },
+      null,
+    );
+    expect(m.notifyChatMessage).toHaveBeenCalledWith(
+      [{ userId: 'seeker1', threadId: 'thread1' }],
+      'area1',
+      expect.stringContaining('Acme'),
     );
   });
 
-  it('still returns to the chats list when the seat is already gone, and records nothing', async () => {
-    m.partDeleteMany.mockResolvedValue({ count: 0 });
-    await expect(leaveChat(AREA_ID)).rejects.toThrow('/jobseeker/chats');
-    await expect(m.audited.run).rejects.toThrow();
+  it('writes a candidate’s message and tells the company, without storing who', async () => {
+    m.requireUser.mockResolvedValue({ id: 'seeker1' });
+    m.findThread.mockResolvedValue(thread('CANDIDATE'));
+    expect(await send('My portfolio', 'MATERIAL', 'https://x.test/me')).toEqual({ ok: true });
+    expect(m.notifyChatMessage).toHaveBeenCalledWith(
+      [{ userId: 'company1', threadId: 'thread1' }],
+      'area1',
+      'A candidate replied in “Engineer”.',
+    );
+  });
+
+  it('never lets a candidate send interview details', async () => {
+    m.requireUser.mockResolvedValue({ id: 'seeker1' });
+    m.findThread.mockResolvedValue(thread('CANDIDATE'));
+    expect(await send('Pay here first', 'INTERVIEW_DETAILS')).toMatchObject({ ok: false });
+    expect(m.appendMessage).not.toHaveBeenCalled();
+  });
+
+  it('sends to everyone as one broadcast, to the open threads only', async () => {
+    m.companyArea.mockResolvedValue({ ...AREA, moderated: false });
+    m.areaThreads.mockResolvedValue([
+      { id: 't1', candidateId: 's1', closed: null },
+      { id: 't2', candidateId: 's2', closed: 'CANDIDATE_LEFT' },
+      { id: 't3', candidateId: 's3', closed: null },
+    ]);
+    expect(await sendChatMessage({ everyoneIn: 'area1' }, null, messageForm('All'))).toEqual({
+      ok: true,
+    });
+    expect(m.appendMessage).toHaveBeenCalledTimes(1);
+    const [, ids, , , broadcastId] = m.appendMessage.mock.calls[0]!;
+    expect(ids).toEqual(['t1', 't3']);
+    expect(broadcastId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(m.notifyChatMessage.mock.calls[0]![0]).toEqual([
+      { userId: 's1', threadId: 't1' },
+      { userId: 's3', threadId: 't3' },
+    ]);
+  });
+
+  it('refuses a message whose thread closed, or was lost, before the locks were held', async () => {
+    m.findThread
+      .mockResolvedValueOnce(thread('COMPANY'))
+      .mockResolvedValueOnce(thread('COMPANY', 'CANDIDATE_LEFT'));
+    expect(await send('hello')).toEqual({ ok: false, error: CLOSED_COPY.CANDIDATE_LEFT.COMPANY });
+    m.findThread.mockResolvedValueOnce(thread('COMPANY')).mockResolvedValueOnce(null);
+    expect(await send('hello')).toMatchObject({ ok: false });
+    m.findThread.mockResolvedValue(thread('CANDIDATE'));
+    m.lockForSend.mockRejectedValueOnce(new m.NotVerified());
+    expect(await send('hello')).toEqual({
+      ok: false,
+      error: CLOSED_COPY.EMPLOYER_UNVERIFIED.CANDIDATE,
+    });
+    expect(m.appendMessage).not.toHaveBeenCalled();
+    expect(m.notifyChatMessage).not.toHaveBeenCalled();
+  });
+
+  it('sends to everyone only where it is still open once the locks are held', async () => {
+    const t = (id: string, closed: string | null = null) => ({
+      id,
+      candidateId: `s-${id}`,
+      closed,
+    });
+    m.companyArea.mockResolvedValue({ ...AREA, moderated: false });
+    m.areaThreads
+      .mockResolvedValueOnce([t('t1'), t('t2')])
+      .mockResolvedValueOnce([t('t1'), t('t2', 'CANDIDATE_LEFT'), t('opened-since')]);
+    const all = () => sendChatMessage({ everyoneIn: 'area1' }, null, messageForm('All'));
+    expect(await all()).toEqual({ ok: true });
+    expect(m.lockForSend.mock.calls[0]!.slice(1)).toEqual([expect.anything(), ['t1', 't2']]);
+    expect(m.appendMessage.mock.calls[0]![1]).toEqual(['t1']);
+    expect(m.notifyChatMessage.mock.calls[0]![0]).toEqual([{ userId: 's-t1', threadId: 't1' }]);
+
+    m.appendMessage.mockClear();
+    m.areaThreads.mockResolvedValueOnce([t('t1')]).mockResolvedValueOnce([t('t1', 'JOB_REMOVED')]);
+    expect(await all()).toMatchObject({ ok: false });
+    m.areaThreads.mockResolvedValue([t('t1')]);
+    m.lockForSend.mockRejectedValueOnce(new m.NotVerified());
+    expect(await all()).toEqual({ ok: false, error: CLOSED_COPY.EMPLOYER_UNVERIFIED.COMPANY });
+    expect(m.appendMessage).not.toHaveBeenCalled();
+  });
+
+  it('says so when no conversation is open for a message to everyone', async () => {
+    m.companyArea.mockResolvedValue({ ...AREA, moderated: false });
+    m.areaThreads.mockResolvedValue([{ id: 't2', candidateId: 's2', closed: 'NOT_IN_PROCESS' }]);
+    expect(await sendChatMessage({ everyoneIn: 'area1' }, null, messageForm('All'))).toMatchObject({
+      ok: false,
+    });
+    expect(m.appendMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps a delivered message when the notification fails', async () => {
+    m.findThread.mockResolvedValue(thread('COMPANY'));
+    m.notifyChatMessage.mockRejectedValue(new Error('db down'));
+    expect(await send('Welcome')).toEqual({ ok: true });
+    m.companyArea.mockResolvedValue({ ...AREA, moderated: false });
+    m.areaThreads.mockResolvedValue([{ id: 't1', candidateId: 's1', closed: null }]);
+    expect(await sendChatMessage({ everyoneIn: 'area1' }, null, messageForm('All'))).toEqual({
+      ok: true,
+    });
+    expect(m.warn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('leaving and reopening', () => {
+  const ID = '6f1c1a52-2b9e-4d53-9a7e-3c1f0e8b2d11';
+
+  beforeEach(() => {
+    m.requireRole.mockResolvedValue({ id: 'seeker1' });
+    m.threadUpdateMany.mockResolvedValue({ count: 1 });
+  });
+
+  it("marks only the caller's own thread and returns them to it", async () => {
+    await expect(leaveChat(ID)).rejects.toThrow(`REDIRECT /jobseeker/chats/${ID}`);
+    expect(m.requireRole).toHaveBeenCalledWith('JOB_SEEKER');
+    expect(m.threadUpdateMany).toHaveBeenCalledWith({
+      where: { id: ID, candidateId: 'seeker1', candidateLeftAt: null },
+      data: { candidateLeftAt: expect.any(Date) },
+    });
+    expect(m.withAudit.mock.calls[0]![1]).toMatchObject({
+      action: 'CHAT_PARTICIPANT_REMOVED',
+      entity: 'chat_thread',
+      entityId: ID,
+    });
+  });
+
+  it('reopens only a thread the caller left', async () => {
+    await expect(reopenChat(ID)).rejects.toThrow(`REDIRECT /jobseeker/chats/${ID}`);
+    expect(m.threadUpdateMany).toHaveBeenCalledWith({
+      where: { id: ID, candidateId: 'seeker1', candidateLeftAt: { not: null } },
+      data: { candidateLeftAt: null },
+    });
+  });
+
+  it('changes nothing the second time', async () => {
+    m.threadUpdateMany.mockResolvedValue({ count: 0 });
+    await expect(leaveChat(ID)).rejects.toThrow('REDIRECT');
+    await expect(reopenChat(ID)).rejects.toThrow('REDIRECT');
   });
 
   it('is not available to a company', async () => {
     m.requireRole.mockRejectedValue(new m.AuthError('FORBIDDEN'));
-    await expect(leaveChat(AREA_ID)).rejects.toThrow('FORBIDDEN');
-    expect(m.partDeleteMany).not.toHaveBeenCalled();
+    await expect(leaveChat(ID)).rejects.toThrow('FORBIDDEN');
+    await expect(reopenChat(ID)).rejects.toThrow('FORBIDDEN');
+    expect(m.threadUpdateMany).not.toHaveBeenCalled();
   });
 });

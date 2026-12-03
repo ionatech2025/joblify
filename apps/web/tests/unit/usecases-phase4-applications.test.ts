@@ -27,9 +27,7 @@ const m = vi.hoisted(() => {
     appUpdateMany: vi.fn(),
     notifCreate: vi.fn(),
     chatAreaFindUnique: vi.fn(),
-    chatPartFindUnique: vi.fn(),
-    chatPartCreate: vi.fn(),
-    chatPartDeleteMany: vi.fn(),
+    ensureThread: vi.fn(),
     send: vi.fn(),
     updateTag: vi.fn(),
   };
@@ -53,7 +51,6 @@ vi.mock('@/lib/db', () => ({
     },
     notification: { create: m.notifCreate },
     chatArea: { findUnique: m.chatAreaFindUnique },
-    chatParticipant: { findUnique: m.chatPartFindUnique, create: m.chatPartCreate },
   },
 }));
 
@@ -67,14 +64,13 @@ vi.mock('@/lib/audit', () => ({
       jobApplication: { create: m.appCreate, update: m.appUpdate, updateMany: m.appUpdateMany },
       notification: { create: m.notifCreate },
       chatArea: { findUnique: m.chatAreaFindUnique },
-      chatParticipant: {
-        findUnique: m.chatPartFindUnique,
-        create: m.chatPartCreate,
-        deleteMany: m.chatPartDeleteMany,
-      },
     }),
 }));
 
+vi.mock('@/lib/chat/thread', async (original) => ({
+  ...(await original<object>()),
+  ensureThread: m.ensureThread,
+}));
 vi.mock('next/cache', () => ({ updateTag: m.updateTag }));
 vi.mock('next/headers', () => ({ headers: async () => new Map() }));
 vi.mock('next/server', () => ({ after: (fn: () => unknown) => void fn() }));
@@ -141,8 +137,11 @@ describe('Phase 4: Application Flow (Tests 88–103)', () => {
     m.appUpdate.mockResolvedValue({ id: APP_ID });
     m.appUpdateMany.mockResolvedValue({ count: 1 });
     m.chatAreaFindUnique.mockResolvedValue({ id: 'chat-1', title: 'Backend Engineer Chat' });
-    m.chatPartFindUnique.mockResolvedValue(null);
-    m.chatPartCreate.mockResolvedValue({});
+    m.ensureThread.mockResolvedValue({
+      ok: true,
+      created: true,
+      thread: { id: 'thread1', chatAreaId: 'chat-1' },
+    });
     m.notifCreate.mockResolvedValue({});
   });
 
@@ -261,7 +260,7 @@ describe('Phase 4: Application Flow (Tests 88–103)', () => {
   });
 
   // 98 Phase 4: Application Flow JOB_UC_12.0 Manage Job Applicants
-  it('98. Accepting an applicant updates their status to Accepted, notifies them, and adds them to the job-specific chat area if one exists (Premium)', async () => {
+  it('98. Accepting an applicant updates their status to Accepted, notifies them, and opens a private chat with them if the job has chat on (Premium)', async () => {
     m.requireRole.mockResolvedValue({ id: 'comp-user-1', userType: 'COMPANY', plan: 'PRO' });
     await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
     expect(m.appUpdateMany).toHaveBeenCalledWith({
@@ -273,13 +272,11 @@ describe('Phase 4: Application Flow (Tests 88–103)', () => {
       },
       data: { status: 'SHORTLISTED' },
     });
-    expect(m.chatPartCreate).toHaveBeenCalledWith({
-      data: { chatAreaId: 'chat-1', userId: 'seeker1' },
-    });
+    expect(m.ensureThread).toHaveBeenCalledWith(expect.anything(), 'chat-1', 'seeker1');
   });
 
   // 99 Phase 4: Application Flow JOB_UC_12.0 Manage Job Applicants
-  it('99. Rejecting an applicant updates their status to Rejected and sends a rejection notification; they are not added to the chat area', async () => {
+  it('99. Rejecting an applicant updates their status to Rejected and sends a rejection notification; no chat is opened with them', async () => {
     m.requireRole.mockResolvedValue({ id: 'comp-user-1', userType: 'COMPANY', plan: 'PRO' });
     await updateApplicantStatus(APP_ID, 'REJECTED', 'SUBMITTED');
     expect(m.appUpdateMany).toHaveBeenCalledWith({
@@ -291,7 +288,7 @@ describe('Phase 4: Application Flow (Tests 88–103)', () => {
       },
       data: { status: 'REJECTED' },
     });
-    expect(m.chatPartCreate).not.toHaveBeenCalled();
+    expect(m.ensureThread).not.toHaveBeenCalled();
     expect(m.notifCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

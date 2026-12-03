@@ -19,15 +19,15 @@ import type { ChatMessagesResponse } from '@/app/api/v1/chats/[id]/messages/rout
  * state, and the first network request is a background refresh.
  */
 export function ChatThreadLive({
-  chatAreaId,
+  threadId,
   currentUserId,
   initial,
 }: {
-  chatAreaId: string;
+  threadId: string;
   currentUserId: string;
   initial: ChatMessagesResponse;
 }) {
-  const { data, error, isError } = useChatMessages(chatAreaId, initial);
+  const { data, error, isError } = useChatMessages(threadId, initial);
   const notice = !isError
     ? ''
     : chatAccessLost(error)

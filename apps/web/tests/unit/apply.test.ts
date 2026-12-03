@@ -25,7 +25,6 @@ const m = vi.hoisted(() => {
     appFindFirst: vi.fn(),
     appUpdate: vi.fn(),
     appUpdateMany: vi.fn(),
-    chatPartDeleteMany: vi.fn(),
     notifCreate: vi.fn(),
     isEmailSuppressed: vi.fn(),
     send: vi.fn(),
@@ -56,7 +55,6 @@ vi.mock('@/lib/audit', () => ({
       $queryRaw: m.liveResume,
       jobApplication: { create: m.appCreate, update: m.appUpdate, updateMany: m.appUpdateMany },
       notification: { create: m.notifCreate },
-      chatParticipant: { deleteMany: m.chatPartDeleteMany },
     }),
 }));
 vi.mock('@/lib/cache', () => ({
@@ -384,12 +382,6 @@ describe('withdrawApplication', () => {
     expect(m.notifCreate.mock.calls[0]![0].data.userId).toBe('company1');
   });
 
-  it("removes the candidate from the job's chat area", async () => {
-    await withdrawApplication(APP_ID, 'SUBMITTED');
-    expect(m.chatPartDeleteMany).toHaveBeenCalledWith({
-      where: { userId: 'user1', chatArea: { jobPostId: JOB_ID } },
-    });
-  });
   it('keeps an offer the candidate never saw: a withdrawal sent from an older status changes nothing', async () => {
     m.appFindFirst.mockResolvedValue({
       id: APP_ID,
@@ -402,7 +394,6 @@ describe('withdrawApplication', () => {
     });
     expect(m.appUpdateMany).not.toHaveBeenCalled();
     expect(m.notifCreate).not.toHaveBeenCalled();
-    expect(m.chatPartDeleteMany).not.toHaveBeenCalled();
   });
 
   it('does not overwrite a recruiter decision that landed after the candidate loaded the page', async () => {
@@ -412,6 +403,5 @@ describe('withdrawApplication', () => {
       error: expect.stringMatching(/changed before your withdrawal/i),
     });
     expect(m.notifCreate).not.toHaveBeenCalled();
-    expect(m.chatPartDeleteMany).not.toHaveBeenCalled();
   });
 });

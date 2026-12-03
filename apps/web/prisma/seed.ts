@@ -9,7 +9,7 @@
 // Idempotent throughout (upserts keyed on stable unique fields), so it's safe to
 // re-run.
 
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type ChatMessageKind } from '@prisma/client';
 import { embedText, toVectorLiteral } from '@/lib/ai/embeddings';
 
 const prisma = new PrismaClient();
@@ -360,12 +360,27 @@ async function seedSkillsAndExperience(
   }
 }
 
-async function joinChat(chatAreaId: string, userId: string): Promise<void> {
-  await prisma.chatParticipant.upsert({
-    where: { chatAreaId_userId: { chatAreaId, userId } },
-    create: { chatAreaId, userId },
+// A private thread between an area's company and one candidate, with fixed
+// message ids so re-seeding adds nothing.
+async function seedThread(
+  chatAreaId: string,
+  candidateId: string,
+  messages: Array<{ id: string; senderId: string; kind: ChatMessageKind; body: string }>,
+): Promise<string> {
+  const thread = await prisma.chatThread.upsert({
+    where: { chatAreaId_candidateId: { chatAreaId, candidateId } },
+    create: { chatAreaId, candidateId },
     update: {},
+    select: { id: true },
   });
+  for (const m of messages) {
+    await prisma.chatThreadMessage.upsert({
+      where: { id: m.id },
+      create: { ...m, threadId: thread.id },
+      update: {},
+    });
+  }
+  return thread.id;
 }
 
 async function seedWorkflows(companyId: string): Promise<void> {
@@ -486,7 +501,7 @@ async function seedWorkflows(companyId: string): Promise<void> {
     select: { id: true },
   });
 
-  // Job-specific chat area (JOB_UC_11) on the React role; company + Ada joined.
+  // Job-specific chat area (JOB_UC_11) on the React role, with Ada's private thread.
   const job = await prisma.jobPost.findUnique({
     where: { slug: 'frontend-engineer-react' },
     select: { id: true, title: true },
@@ -498,33 +513,23 @@ async function seedWorkflows(companyId: string): Promise<void> {
       update: {},
       select: { id: true },
     });
-    await joinChat(jobArea.id, companyId);
-    await joinChat(jobArea.id, ada.id);
-    await prisma.chatMessage.upsert({
-      where: { id: 'a1a1a1a1-0000-4000-8000-000000000001' },
-      create: {
+    await seedThread(jobArea.id, ada.id, [
+      {
         id: 'a1a1a1a1-0000-4000-8000-000000000001',
-        chatAreaId: jobArea.id,
         senderId: companyId,
         kind: 'TEXT',
         body: 'Hi Ada — thanks for applying! A few questions before we schedule a call.',
       },
-      update: {},
-    });
-    await prisma.chatMessage.upsert({
-      where: { id: 'a1a1a1a1-0000-4000-8000-000000000002' },
-      create: {
+      {
         id: 'a1a1a1a1-0000-4000-8000-000000000002',
-        chatAreaId: jobArea.id,
         senderId: ada.id,
         kind: 'TEXT',
         body: 'Thanks! Happy to chat — I’m free most afternoons this week.',
       },
-      update: {},
-    });
+    ]);
   }
 
-  // Company's single virtual-intern chat area; company + Grace joined. No unique
+  // Company's single virtual-intern chat area, with Grace's private thread. No unique
   // key Prisma can target (a partial index enforces one-per-company), so
   // find-then-create like the Server Action does.
   let viArea = await prisma.chatArea.findFirst({
@@ -537,19 +542,14 @@ async function seedWorkflows(companyId: string): Promise<void> {
       select: { id: true },
     });
   }
-  await joinChat(viArea.id, companyId);
-  await joinChat(viArea.id, grace.id);
-  await prisma.chatMessage.upsert({
-    where: { id: 'a1a1a1a1-0000-4000-8000-000000000003' },
-    create: {
+  await seedThread(viArea.id, grace.id, [
+    {
       id: 'a1a1a1a1-0000-4000-8000-000000000003',
-      chatAreaId: viArea.id,
       senderId: companyId,
       kind: 'INTERVIEW_DETAILS',
       body: 'Welcome to the virtual-intern cohort! Orientation call Friday 3pm CET.',
     },
-    update: {},
-  });
+  ]);
 
   // In-app notifications these flows would have produced.
   await prisma.notification.upsert({
@@ -723,9 +723,14 @@ async function seedJobseekerActivity(
   });
   const jobArea = await prisma.chatArea.findUnique({
     where: { jobPostId: reactJob.id },
-    select: { id: true, title: true },
+    select: {
+      id: true,
+      title: true,
+      threads: { where: { candidateId: ada.id }, select: { id: true } },
+    },
   });
-  if (jobArea) {
+  const adaThread = jobArea?.threads[0];
+  if (jobArea && adaThread) {
     await prisma.notification.upsert({
       where: { id: 'b2b2b2b2-0000-4000-8000-000000000004' },
       create: {
@@ -733,8 +738,9 @@ async function seedJobseekerActivity(
         userId: ada.id,
         kind: 'CHAT_AREA_ADDED',
         payload: {
-          chatAreaId: jobArea.id,
-          message: `You were added to the chat area "${jobArea.title}".`,
+          chatThreadId: adaThread.id,
+          areaId: jobArea.id,
+          message: `${companyName} opened a private chat with you about “${jobArea.title}”.`,
         },
       },
       update: {},

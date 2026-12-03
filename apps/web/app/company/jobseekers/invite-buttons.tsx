@@ -23,7 +23,7 @@ export function InviteButtons({
     startTransition(async () => {
       try {
         unwrap(await addVirtualInternToChat(jobSeekerUserId));
-        toast.success('Added to virtual-intern chat');
+        toast.success('Virtual-intern chat opened');
       } catch (err) {
         const message = errorMessage(err, SERVER_FAULT_SHORT);
         toast.error("Couldn't add to chat", message);

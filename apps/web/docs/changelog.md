@@ -1,5 +1,40 @@
 # Changelog
 
+## 2026-12-03 — Private chat threads, deploy 2: the switch
+
+- **One private conversation per candidate:** a job chat, and a virtual-intern chat, is now between
+  the company and one candidate. Candidates no longer share a room, see each other's messages, or
+  see what the company tells the others. Shortlisting someone opens their conversation (PRO, when
+  the job has chat on), and so do **Start** in the inbox and **Message** on the applicants board.
+- **The company's inbox:** `/company/chats/<area>` lists a job's conversations by last activity,
+  with the stage, a dot where the candidate wrote last, and who can still be messaged. **Everyone**
+  sends one message to every open conversation, as a private copy marked "Sent to everyone". A
+  candidate shortlisted later does not see earlier ones.
+- **Closing is worked out, not written:** one rule (`closedReason`) closes a conversation for a
+  deleted account, a revoked employer, a job removed after a report or by its company, a candidate
+  who left, an application out of the chat stages, or an ended subscription. The send decides it under
+  locks, so no message lands after the change that closes it. Candidates keep reading a closed conversation, with the safety warning above it. Re-shortlisting reopens it. Only the
+  candidate can undo leaving.
+- **A moderated job's company reads nothing (issue #138):** after an upheld report its inbox, Everyone
+  pane, conversations, poll and chats list show no names, messages or counts, and it can start no
+  conversation. Nor can it on a job it removed itself.
+- **The company hears a reply:** a candidate's message notifies the company, at most one unread row
+  per conversation. The notification does not store who wrote: it would outlive an upheld report or a
+  deleted account. Notifications open the conversation. A link from before the switch opens the
+  reader's own conversation, or not found.
+- **No e-mail in chat:** a candidate without a name on file is "Job seeker" in chat. Their e-mail is
+  no longer selected, because an intern who only subscribed has not given it to the company.
+- **Removing a job closes its chats in order:** `closeOpenApplications` locks the job's applications
+  by id first, so it cannot deadlock with a message to everyone, and no message reaches a hired
+  candidate after their job is removed.
+- **Removed:** chat seats and every path that kept them in step, the `ChatParticipant` and
+  `ChatMessage` models, and `scripts/cleanup-stale-chat-seats.ts`. Their tables stay until deploy 3.
+- **Also:** the data export holds a candidate's conversations with both sides of them, and the
+  privacy policy no longer says other candidates see your name in a chat. Migration
+  `20261202140000_chat_threads_catch_up` copies what the old code wrote since deploy 1. The next
+  release copies what it wrote while this one was building: see `docs/OPERATIONS.md`, Private chat
+  threads. Roll forward only.
+
 ## 2026-12-03 — Private chat threads, deploy 1: the tables
 
 - **New tables, nothing reads them yet:** `chat_threads` (one conversation between a chat area's

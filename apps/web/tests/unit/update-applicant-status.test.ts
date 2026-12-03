@@ -1,4 +1,5 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
+import type * as ThreadModule from '@/lib/chat/thread';
 import type * as ResendModule from '@/lib/email/resend';
 
 // Money path (pipeline): company moves an applicant through stages — tenancy →
@@ -23,9 +24,7 @@ const m = vi.hoisted(() => {
     queryRaw: vi.fn(),
     notifCreate: vi.fn(),
     areaFindUnique: vi.fn(),
-    partFindUnique: vi.fn(),
-    partCreate: vi.fn(),
-    partDeleteMany: vi.fn(),
+    ensureThread: vi.fn(),
     send: vi.fn(),
     isEmailSuppressed: vi.fn(),
     statusChangeTemplate: vi.fn(),
@@ -46,12 +45,11 @@ vi.mock('@/lib/audit', () => ({
       jobApplication: { update: m.appUpdate, updateMany: m.appUpdateMany },
       notification: { create: m.notifCreate },
       chatArea: { findUnique: m.areaFindUnique },
-      chatParticipant: {
-        findUnique: m.partFindUnique,
-        create: m.partCreate,
-        deleteMany: m.partDeleteMany,
-      },
     }),
+}));
+vi.mock('@/lib/chat/thread', async (original) => ({
+  ...(await original<typeof ThreadModule>()),
+  ensureThread: m.ensureThread,
 }));
 // The SDK is the boundary: lib/email/resend.ts runs for real, so a send the
 // API refuses reaches the action the way it does in production.
@@ -113,11 +111,13 @@ beforeEach(() => {
   m.appUpdate.mockResolvedValue({});
   m.appUpdateMany.mockResolvedValue({ count: 1 });
   m.queryRaw.mockResolvedValue([{ verificationStatus: 'VERIFIED' }]);
-  m.partDeleteMany.mockResolvedValue({ count: 0 });
   m.notifCreate.mockResolvedValue({});
   m.areaFindUnique.mockResolvedValue(null);
-  m.partFindUnique.mockResolvedValue(null);
-  m.partCreate.mockResolvedValue({});
+  m.ensureThread.mockResolvedValue({
+    ok: true,
+    created: true,
+    thread: { id: 'thread1', chatAreaId: 'area1' },
+  });
   m.send.mockResolvedValue({ data: { id: 'email1' }, error: null });
 });
 
@@ -146,7 +146,7 @@ describe('updateApplicantStatus', () => {
     expect(res).toEqual({ ok: false, error: expect.stringMatching(/deleted their account/) });
     expect(m.appUpdateMany).not.toHaveBeenCalled();
     expect(m.notifCreate).not.toHaveBeenCalled();
-    expect(m.partCreate).not.toHaveBeenCalled();
+    expect(m.ensureThread).not.toHaveBeenCalled();
     expect(m.send).not.toHaveBeenCalled();
   });
 
@@ -171,7 +171,7 @@ describe('updateApplicantStatus', () => {
     expect(res).toEqual({ ok: false, error: expect.stringMatching(/no longer verified/i) });
     expect(m.appUpdateMany).not.toHaveBeenCalled();
     expect(m.notifCreate).not.toHaveBeenCalled();
-    expect(m.partCreate).not.toHaveBeenCalled();
+    expect(m.ensureThread).not.toHaveBeenCalled();
     expect(m.send).not.toHaveBeenCalled();
   });
 
@@ -314,7 +314,7 @@ describe('updateApplicantStatus', () => {
     const res = await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
     expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/changed before/i) });
     expect(m.notifCreate).not.toHaveBeenCalled();
-    expect(m.partCreate).not.toHaveBeenCalled();
+    expect(m.ensureThread).not.toHaveBeenCalled();
     expect(m.afterCallbacks).toHaveLength(0);
     expect(m.updateTag).toHaveBeenCalledWith('job:job1:applicants');
   });
@@ -377,58 +377,51 @@ describe('updateApplicantStatus', () => {
     expect(m.appUpdateMany).toHaveBeenCalledTimes(1);
   });
 
-  it("adds a shortlisted applicant to the job's chat area and tells them", async () => {
+  it('opens a private thread for a shortlisted applicant and tells them', async () => {
     m.areaFindUnique.mockResolvedValue({ id: 'area1', title: 'Engineer' });
     await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
-    expect(m.partCreate).toHaveBeenCalledWith({ data: { chatAreaId: 'area1', userId: 'seeker1' } });
+    expect(m.ensureThread).toHaveBeenCalledWith(expect.anything(), 'area1', 'seeker1');
     const chatNotif = m.notifCreate.mock.calls
       .map((c) => c[0].data)
       .find((d) => d.kind === 'CHAT_AREA_ADDED');
-    expect(chatNotif?.userId).toBe('seeker1');
-    expect(chatNotif?.payload.chatAreaId).toBe('area1');
+    expect(chatNotif).toMatchObject({
+      userId: 'seeker1',
+      payload: { chatThreadId: 'thread1', areaId: 'area1' },
+    });
   });
 
-  it('skips the chat join when the job has no chat area', async () => {
+  it('tells a candidate nothing more when their thread already exists', async () => {
+    m.areaFindUnique.mockResolvedValue({ id: 'area1', title: 'Engineer' });
+    m.ensureThread.mockResolvedValue({
+      ok: true,
+      created: false,
+      thread: { id: 'thread1', chatAreaId: 'area1' },
+    });
+    await updateApplicantStatus(APP_ID, 'HIRED', 'SUBMITTED');
+    expect(m.notifCreate.mock.calls.map((c) => c[0].data.kind)).toEqual([
+      'APPLICATION_STATUS_CHANGED',
+    ]);
+  });
+
+  it('opens no thread when the job has no chat area', async () => {
     await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
-    expect(m.partCreate).not.toHaveBeenCalled();
+    expect(m.ensureThread).not.toHaveBeenCalled();
   });
 
-  it('skips the chat auto-join for a FREE-plan company but still updates the status', async () => {
+  it('opens no thread for a FREE-plan company but still updates the status', async () => {
     m.requireRole.mockResolvedValue({ id: 'company1', plan: 'FREE' });
     m.areaFindUnique.mockResolvedValue({ id: 'area1', title: 'Engineer' });
     await updateApplicantStatus(APP_ID, 'SHORTLISTED', 'SUBMITTED');
     expect(m.appUpdateMany).toHaveBeenCalledTimes(1);
-    expect(m.partCreate).not.toHaveBeenCalled();
+    expect(m.ensureThread).not.toHaveBeenCalled();
   });
 
-  it('does not re-add an existing chat participant', async () => {
-    m.areaFindUnique.mockResolvedValue({ id: 'area1', title: 'Engineer' });
-    m.partFindUnique.mockResolvedValue({ chatAreaId: 'area1' });
-    await updateApplicantStatus(APP_ID, 'HIRED', 'SUBMITTED');
-    expect(m.partCreate).not.toHaveBeenCalled();
-  });
-
-  it("removes a rejected candidate from the job's chat area and never adds them", async () => {
+  it('leaves chat to the status on a rejection', async () => {
     m.appFindFirst.mockResolvedValue({ ...APPLICATION, status: 'SHORTLISTED' });
     m.areaFindUnique.mockResolvedValue({ id: 'area1', title: 'Engineer' });
     await updateApplicantStatus(APP_ID, 'REJECTED', 'SHORTLISTED');
-    expect(m.partDeleteMany).toHaveBeenCalledWith({
-      where: { userId: 'seeker1', chatArea: { jobPostId: 'job1' } },
-    });
-    expect(m.partCreate).not.toHaveBeenCalled();
-  });
-
-  it('removes the chat seat even for a FREE-plan company', async () => {
-    m.requireRole.mockResolvedValue({ id: 'company1', plan: 'FREE' });
-    m.appFindFirst.mockResolvedValue({ ...APPLICATION, status: 'SHORTLISTED' });
-    await updateApplicantStatus(APP_ID, 'VIEWED', 'SHORTLISTED');
-    expect(m.partDeleteMany).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the chat seat while the candidate moves within the chat-join stages', async () => {
-    m.appFindFirst.mockResolvedValue({ ...APPLICATION, status: 'SHORTLISTED' });
-    await updateApplicantStatus(APP_ID, 'INTERVIEW_SCHEDULED', 'SHORTLISTED');
-    expect(m.partDeleteMany).not.toHaveBeenCalled();
+    expect(m.ensureThread).not.toHaveBeenCalled();
+    expect(m.areaFindUnique).not.toHaveBeenCalled();
   });
 });
 

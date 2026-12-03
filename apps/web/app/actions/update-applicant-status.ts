@@ -21,6 +21,7 @@ import {
 import { APPLICATION_STATUS_LABEL } from '@/lib/ui/status';
 import { type ActionResult, fail, succeed } from '@/lib/action-result';
 import { lockVerified, NotVerified } from '@/lib/companies/verified';
+import { chatOpenedNotice, ensureThread } from '@/lib/chat/thread';
 
 class StatusMovedError extends Error {}
 
@@ -105,45 +106,27 @@ export async function updateApplicantStatus(
           },
         });
 
-        if (!CHAT_JOIN_STATUSES.includes(status)) {
-          await tx.chatParticipant.deleteMany({
-            where: {
-              userId: application.jobSeekerId,
-              chatArea: { jobPostId: application.jobPostId },
-            },
-          });
-        }
-
-        // Shortlisted-or-beyond applicants join the job's chat area (if the
-        // company opened one) so the team can orient them and share interview
-        // details there. JOB_UC_12.0: this auto-join is premium — the status
-        // change itself isn't, so skip the join rather than block the status
-        // update for a non-PRO company.
+        // A shortlisted-or-beyond applicant gets a private thread in the job's
+        // chat area (if the company opened one) so the team can orient them and
+        // share interview details there. Leaving those stages needs no write:
+        // closedReason() closes the thread from the status. JOB_UC_12.0: the
+        // thread is premium, the status change is not, so a non-PRO company
+        // skips it rather than failing the update.
         if (CHAT_JOIN_STATUSES.includes(status) && user.plan === 'PRO') {
           const area = await tx.chatArea.findUnique({
             where: { jobPostId: application.jobPostId },
             select: { id: true, title: true },
           });
           if (area) {
-            const member = await tx.chatParticipant.findUnique({
-              where: {
-                chatAreaId_userId: { chatAreaId: area.id, userId: application.jobSeekerId },
-              },
-              select: { chatAreaId: true },
-            });
-            if (!member) {
-              await tx.chatParticipant.create({
-                data: { chatAreaId: area.id, userId: application.jobSeekerId },
-              });
+            const t = await ensureThread(tx, area.id, application.jobSeekerId);
+            if (t.ok && t.created) {
               await tx.notification.create({
-                data: {
-                  userId: application.jobSeekerId,
-                  kind: 'CHAT_AREA_ADDED',
-                  payload: {
-                    chatAreaId: area.id,
-                    message: `You were added to the chat area “${area.title}”.`,
-                  },
-                },
+                data: chatOpenedNotice(
+                  application.jobSeekerId,
+                  t.thread,
+                  application.jobPost.company.companyProfile?.companyName ?? 'The employer',
+                  area.title,
+                ),
               });
             }
           }

@@ -56,7 +56,34 @@ export async function buildGdprExport({ userId }: GdprExportInput): Promise<Gdpr
       savedJobs: true,
       savedSearches: true,
       subscriptions: true,
-      chatMemberships: true,
+      // A candidate's own threads, with the company's messages in them too:
+      // the conversation is data about the candidate (GDPR Art. 15).
+      chatThreads: {
+        select: {
+          id: true,
+          chatAreaId: true,
+          candidateLeftAt: true,
+          createdAt: true,
+          chatArea: {
+            select: {
+              title: true,
+              company: { select: { companyProfile: { select: { companyName: true } } } },
+            },
+          },
+          messages: {
+            orderBy: { createdAt: 'asc' },
+            take: CAP.chatMessages,
+            select: {
+              id: true,
+              senderId: true,
+              kind: true,
+              body: true,
+              attachmentUrl: true,
+              createdAt: true,
+            },
+          },
+        },
+      },
     },
   });
   if (!user) throw new Error(`User ${userId} not found`);
@@ -67,13 +94,13 @@ export async function buildGdprExport({ userId }: GdprExportInput): Promise<Gdpr
       orderBy: { createdAt: 'desc' },
       take: CAP.auditEvents,
     }),
-    db.chatMessage.findMany({
+    db.chatThreadMessage.findMany({
       where: { senderId: userId },
       orderBy: { createdAt: 'desc' },
       take: CAP.chatMessages,
       select: {
         id: true,
-        chatAreaId: true,
+        threadId: true,
         kind: true,
         body: true,
         attachmentUrl: true,

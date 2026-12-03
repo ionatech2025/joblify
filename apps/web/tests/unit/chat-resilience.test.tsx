@@ -2,7 +2,7 @@
 
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { Component, type ReactNode } from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ChatComposer } from '@/app/components/chat/chat-composer';
@@ -13,6 +13,11 @@ import type { ChatMessageDTO } from '@/app/components/chat/latest-messages';
 
 const send = vi.hoisted(() => vi.fn());
 vi.mock('@/app/actions/chat', () => ({ sendChatMessage: send }));
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<object>()),
+  useRouter: () => ({ refresh }),
+}));
 
 function withQuery(ui: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -29,11 +34,14 @@ class Boundary extends Component<{ children: ReactNode }, { caught: boolean }> {
   }
 }
 
+const TO = { threadId: 'thread_1' };
+
 const message: ChatMessageDTO = {
   id: 'm1',
   senderId: 'company_1',
   senderName: 'Acme',
   employerName: 'Acme',
+  broadcast: false,
   kind: 'TEXT',
   body: 'Welcome to the chat.',
   attachmentUrl: null,
@@ -50,6 +58,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   send.mockReset();
+  refresh.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -76,34 +85,59 @@ describe('ChatThread', () => {
     expect(screen.getByText('Employer · Acme Inc.')).toBeDefined();
   });
 
-  it("gives another candidate's message no employer marker", () => {
+  it("gives a candidate's message no employer marker", () => {
     render(
       <ChatThread
-        currentUserId="seeker_1"
+        currentUserId="company_1"
         messages={[
-          { ...message, senderId: 'seeker_2', senderName: 'Candidate', employerName: null },
+          { ...message, senderId: 'seeker_1', senderName: 'Ada Lovelace', employerName: null },
         ]}
       />,
     );
-    expect(screen.getByText('Candidate')).toBeDefined();
+    expect(screen.getByText('Ada Lovelace')).toBeDefined();
     expect(screen.queryByText(/Employer/)).toBeNull();
+  });
+
+  it('says which messages went to everyone', () => {
+    render(
+      <ChatThread
+        currentUserId="seeker_1"
+        messages={[message, { ...message, id: 'm2', broadcast: true }]}
+      />,
+    );
+    expect(screen.getAllByText('Sent to everyone')).toHaveLength(1);
   });
 });
 
 describe('ChatComposer', () => {
-  it('offers a candidate no message type, so only the employer sends interview details', () => {
-    render(withQuery(<ChatComposer chatAreaId="area_1" />));
-    expect(screen.queryByRole('combobox', { name: 'Type' })).toBeNull();
+  const types = () =>
+    [...(screen.getByRole('combobox', { name: 'Type' }) as HTMLSelectElement).options].map(
+      (o) => o.value,
+    );
+
+  it('lets a candidate share material but not send interview details', () => {
+    render(withQuery(<ChatComposer to={TO} />));
+    expect(types()).toEqual(['TEXT', 'MATERIAL']);
   });
 
-  it('offers the employer the message types', () => {
-    render(withQuery(<ChatComposer chatAreaId="area_1" asEmployer />));
-    expect(screen.getByRole('combobox', { name: 'Type' })).toBeDefined();
+  it('offers the employer every message type', () => {
+    render(withQuery(<ChatComposer to={TO} asEmployer />));
+    expect(types()).toEqual(['TEXT', 'MATERIAL', 'INTERVIEW_DETAILS']);
+  });
+
+  it('refreshes the page after a message to everyone, which lands in a server-rendered pane', async () => {
+    send.mockResolvedValue({ ok: true });
+    const to = { everyoneIn: 'area_1' };
+    render(withQuery(<ChatComposer to={to} asEmployer submitLabel="Send to all 2" />));
+    await userEvent.type(screen.getByRole('textbox', { name: /message/i }), 'Hello all');
+    await userEvent.click(screen.getByRole('button', { name: 'Send to all 2' }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls[0]![0]).toEqual(to);
   });
 
   it('turns a thrown send into an inline error and keeps the typed message', async () => {
     send.mockRejectedValue(new Error('fetch failed'));
-    render(withQuery(<ChatComposer chatAreaId="area_1" />));
+    render(withQuery(<ChatComposer to={TO} />));
     const body = screen.getByRole('textbox', { name: /message/i });
     await userEvent.type(body, 'Is the interview still on Friday?');
     await userEvent.click(screen.getByRole('button', { name: 'Send' }));
@@ -120,7 +154,7 @@ describe('ChatComposer', () => {
     render(
       withQuery(
         <Boundary>
-          <ChatComposer chatAreaId="area_1" />
+          <ChatComposer to={TO} />
         </Boundary>,
       ),
     );
@@ -167,7 +201,7 @@ describe('ChatThreadLive', () => {
       'fetch',
       vi.fn(async () => new Response('{}', { status: 404 })),
     );
-    render(withQuery(<ChatThreadLive chatAreaId="area_1" currentUserId="u1" initial={initial} />));
+    render(withQuery(<ChatThreadLive threadId="thread_1" currentUserId="u1" initial={initial} />));
     await screen.findByText('You no longer have access to this chat.');
     expect(screen.getByRole('status').textContent).toBe('You no longer have access to this chat.');
     expect(screen.getByText('Welcome to the chat.')).toBeDefined();
@@ -178,13 +212,13 @@ describe('ChatThreadLive', () => {
       'fetch',
       vi.fn(async () => new Response('{}', { status: 500 })),
     );
-    render(withQuery(<ChatThreadLive chatAreaId="area_1" currentUserId="u1" initial={initial} />));
+    render(withQuery(<ChatThreadLive threadId="thread_1" currentUserId="u1" initial={initial} />));
     await screen.findByText(/Couldn.t refresh messages\. Retrying…/);
     expect(screen.getByRole('status').textContent).toMatch(/Retrying/);
   });
 
   it('shows nothing while refreshes succeed', () => {
-    render(withQuery(<ChatThreadLive chatAreaId="area_1" currentUserId="u1" initial={initial} />));
+    render(withQuery(<ChatThreadLive threadId="thread_1" currentUserId="u1" initial={initial} />));
     expect(screen.getByRole('status').textContent).toBe('');
   });
 });

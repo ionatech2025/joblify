@@ -58,7 +58,8 @@ The Prisma schema declares them in the `datasource db.extensions` block, but Neo
    └──────────────┘                    └──────────────┘
 ```
 
-Plus: `Invitation`, `JobView`.
+Plus: `Invitation`, `JobView`, and chat: `ChatArea` (one per job, one per company for virtual
+interns) holds one `ChatThread` per candidate, which holds `ChatThreadMessage` rows.
 
 ## Identity & access
 
@@ -342,13 +343,26 @@ deploy is blocked. Do not deploy a chat migration around 02:00 UTC, when retenti
 users: the two can deadlock, and one of them fails.
 
 Creating the tables locks `users`, `chat_areas` and `notifications` for moments. The copy runs in the
-next migration, and blocks notification writes only from its last two steps to its commit: 221 ms at
-50,000 messages on a local Postgres. Do not add work after that lock that grows with the messages.
+next migration, and blocks notification writes only from its last two steps to its commit: 145 ms at
+10,000 company messages and 2.2 s at 50,000, on a busy local Postgres. Do not add work after that
+lock that grows with the messages.
 
-After each run, check both. The second must return 0:
+Deploy 2 removed `ChatParticipant`, `ChatMessage` and `backfilledAt` from the Prisma schema, so no
+code can read them. The tables and the column stay until deploy 3, so a `prisma migrate dev` diff
+proposes dropping them: hand-remove those DROPs.
+
+The old build keeps serving while deploy 2 builds, after its migration has run. A small migration in
+the next deploy runs `chat_threads_backfill()` once more to copy what that build wrote. Ship it
+straight after deploy 2, and do not run the function again before deploy 3: it decides who could
+read a room post from seats, and nothing keeps seats up to date after the switch, so a post a stale
+preview makes in an old room would reach a candidate rejected since.
+
+After deploy 2, roll forward only. The build before it reads the shared rooms by seats frozen at the
+switch, so a rollback would reopen a room to everyone rejected, withdrawn or departed since.
+
+This check only reads, and must return 0:
 
 ```sql
-SELECT * FROM chat_threads_backfill();
 SELECT count(*) FROM chat_thread_messages m
   JOIN chat_threads t ON t.id = m."threadId" JOIN chat_areas a ON a.id = t."chatAreaId"
  WHERE m."senderId" NOT IN (t."candidateId", a."companyId");

@@ -44,10 +44,18 @@ which deletes data and merges only on the owner's word.
 - Bad: company posts in rooms where no candidate can be shown them (`unplaced`) are deleted at the
   contract deploy; the Neon snapshot keeps them.
 - Neutral: one stored copy of each broadcast per thread.
+- Neutral: whether a thread is open is worked out on each read and send from the application, the
+  job, the company and the subscription. Nothing writes chat access when those change.
+- Bad: the switch cannot be rolled back. The earlier build reads the rooms by seats frozen at the
+  switch, so people rejected or departed since would be back in them. Fix forward.
+- Bad: between the switch and the contract deploy the Prisma schema does not name the room tables
+  the database still holds, so a generated migration proposes dropping them.
 
 ## Confirmation
 
 `tests/unit/chat-threads-backfill.db.test.ts` runs the function on seeded rooms: exact threads and
 messages per candidate, a rerun adds nothing, and no thread message comes from anyone but the
-thread's two parties. The production check after each run is in `docs/DATABASE.md`, Private chat
-threads.
+thread's two parties. `chat-threads-privacy.db.test.tsx` tries every user on every
+thread across the read gate, the poll, the pages and the actions, and `chat-thread-gates.test.ts`
+is the table of closing reasons. The read-only production check is in `docs/DATABASE.md`, Private
+chat threads.

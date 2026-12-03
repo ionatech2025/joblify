@@ -288,12 +288,11 @@ describe('postJob', () => {
     expect(m.captureException).toHaveBeenCalledWith(expect.any(Error), { tags: { jobId: JOB_ID } });
   });
 
-  it('attaches a company-joined chat area when createChatArea is set (JOB_UC_11)', async () => {
+  it('attaches a chat area when createChatArea is set (JOB_UC_11)', async () => {
     await postJob(input({ createChatArea: true }));
     const area = m.jobCreate.mock.calls[0]![0].data.chatArea;
     expect(area.create.kind).toBe('JOB');
     expect(area.create.companyId).toBe('company1');
-    expect(area.create.participants.create).toEqual({ userId: 'company1' });
   });
 
   it('requires a Pro plan to create a job-specific chat area', async () => {

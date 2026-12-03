@@ -235,7 +235,7 @@ export default async function ApplicantsPage({
               href={`/company/chats/${job.chatArea.id}`}
               className={`${buttonClasses('secondary', 'sm')} no-underline`}
             >
-              Open chat area
+              Open chats
             </Link>
           ) : readOnly ? undefined : (
             <ChatAreaButton kind="job" jobPostId={job.id} />
@@ -266,6 +266,7 @@ export default async function ApplicantsPage({
         <ApplicantsBoard
           showClosed={showClosed}
           readOnly={readOnly}
+          chatAreaId={job.chatArea?.id ?? null}
           hiddenClosed={applicantCount - shownCount}
           applications={applications.map((a) => ({
             id: a.id,

@@ -19,6 +19,8 @@ import { toast } from '@/lib/stores/ui';
 import { errorMessage, SERVER_FAULT_SHORT, unwrap } from '@/lib/action-result';
 import { cn } from '@/lib/cn';
 import { TimeStamp } from '@/app/components/ui/timestamp';
+import { StartChatButton } from '@/app/company/chats/[id]/start-chat-button';
+import { CHAT_JOIN_STATUSES } from '@/lib/applications/transitions';
 
 type Row = {
   id: string;
@@ -55,11 +57,14 @@ type RowPatch = Pick<Row, 'id'> & Partial<Row>;
 export function ApplicantsBoard({
   applications,
   showClosed,
+  chatAreaId = null,
   readOnly = false,
   hiddenClosed = 0,
 }: {
   applications: Row[];
   showClosed: boolean;
+  /** The job's chat area, when the company turned chat on. */
+  chatAreaId?: string | null;
   /** A deleted or archived job: its applicants can be read, not moved or annotated. */
   readOnly?: boolean;
   /** Closed applications left off the board while closed stages are hidden. */
@@ -175,6 +180,7 @@ export function ApplicantsBoard({
                   onStatus={changeStatus}
                   onPatch={patchRow}
                   readOnly={readOnly}
+                  chatAreaId={chatAreaId}
                 />
               ))}
             </KanbanColumn>
@@ -191,12 +197,14 @@ function ApplicantCard({
   onStatus,
   onPatch,
   readOnly,
+  chatAreaId,
 }: {
   row: Row;
   notesHintId: string;
   onStatus: (id: string, s: ApplicationStatus, seen: ApplicationStatus) => void;
   onPatch: (patch: RowPatch) => void;
   readOnly: boolean;
+  chatAreaId: string | null;
 }) {
   const [openCover, setOpenCover] = useState(false);
   const serverNotes = row.recruiterNotes ?? '';
@@ -282,6 +290,17 @@ function ApplicantCard({
           name={name}
           onSelect={(status) => onStatus(row.id, status, row.status)}
         />
+      )}
+
+      {chatAreaId && !readOnly && CHAT_JOIN_STATUSES.includes(row.status) && (
+        <div className="mt-1.5">
+          <StartChatButton
+            chatAreaId={chatAreaId}
+            candidateId={row.seeker.id}
+            name={name}
+            label="Message"
+          />
+        </div>
       )}
 
       <Textarea

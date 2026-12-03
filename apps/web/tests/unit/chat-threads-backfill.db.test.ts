@@ -1,4 +1,5 @@
 import { vi, describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { Prisma } from '@prisma/client';
 
 // chat_threads_backfill() is the SQL every thread migration runs, so this suite
@@ -14,6 +15,7 @@ vi.hoisted(() => {
 });
 
 import { db } from '@/lib/db';
+import { viewThread } from '@/lib/chat/thread';
 import { L, LEGACY_MESSAGES, LEGACY_ROOMS_SQL, LEGACY_USER_IDS } from './helpers/chat-legacy-rooms';
 
 type Counts = { threads_added: number; copies_added: number; unplaced: number };
@@ -100,6 +102,13 @@ async function payload(id: string) {
 }
 
 const ROLLBACK = new Error('rollback');
+const CATCH_UP = readFileSync(
+  'prisma/migrations/20261202140000_chat_threads_catch_up/migration.sql',
+  'utf8',
+)
+  .replaceAll(/^--.*$/gm, '')
+  .split(';')
+  .filter((sql) => sql.trim());
 const NEWCOMER = '00000000-0000-4000-8000-00000000c0de';
 
 // Runs against the seeded rooms with one extra candidate, then undoes everything.
@@ -389,6 +398,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
       [L.kim]: false,
       [L.hal]: false,
     });
+
+    // What the thread code makes of it: the one who left is closed as left, the
+    // one rejected by their stage, the one re-shortlisted without a seat not at all.
+    const closed = async (room: string, candidate: string) => {
+      const view = await viewThread((await threadOf(room, candidate)).id, candidate);
+      return view && !view.moderated ? view.closed : view;
+    };
+    expect(await closed(L.roomR, L.ben)).toBe('CANDIDATE_LEFT');
+    expect(await closed(L.roomR, L.hal)).toBeNull();
+    expect(await closed(L.roomX, L.kim)).toBe('JOB_MODERATED');
+    await stage(L.hal, 'REJECTED');
+    expect(await closed(L.roomR, L.hal)).toBe('NOT_IN_PROCESS');
   });
 
   it('does not call a re-shortlisted candidate without a seat a leaver', async () => {
@@ -427,6 +448,23 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
     });
     expect(afterLeave).toBe(true);
     expect(afterReturn).toBe(false);
+  });
+
+  it('lets the catch-up mark a leaver whose thread leaving itself made', async () => {
+    // Left, added back and left again as the run started: no seat, the mark
+    // cleared, and no backfilledAt, because leaveChat made the thread.
+    const thread = await withNewcomer(async (tx) => {
+      await tx.$executeRaw`
+        INSERT INTO chat_threads ("chatAreaId", "candidateId", "createdAt")
+        VALUES (${L.roomR}::uuid, ${NEWCOMER}::uuid, timezone('utc', now()))`;
+      await tx.$executeRaw`
+        INSERT INTO audit_events ("actorId", action, entity, "entityId", "createdAt")
+        VALUES (${NEWCOMER}::uuid, 'CHAT_PARTICIPANT_REMOVED', 'chat_area', ${L.roomR},
+                timezone('utc', now()))`;
+      for (const sql of CATCH_UP) await tx.$executeRawUnsafe(sql);
+      return newcomerThread(tx);
+    });
+    expect(thread.left).toBe(true);
   });
 
   it('stamps threads in UTC whatever the server timezone', async () => {

@@ -46,6 +46,7 @@ const tx = () => ({
   jobReport: { updateMany: m.reportUpdateMany },
   jobPost: { update: m.jobUpdate, findMany: m.jobFindMany, updateMany: m.jobUpdateMany },
   jobApplication: { updateManyAndReturn: m.appUpdateManyAndReturn },
+  $queryRaw: async () => [],
 });
 vi.mock('@/lib/db', () => ({
   db: {

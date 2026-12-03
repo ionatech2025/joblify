@@ -52,7 +52,8 @@ signed-in requester** (`workflows/gdpr-export.workflow.ts`). It is not stored an
 there is no link to leak or to expire. It covers: account, profile and work history, company
 profile and postings, applications (with recruiter notes and match score), résumés (with the
 authenticated download path), notifications, invitations, saved jobs and searches, subscriptions,
-chat memberships, chat messages sent, job views tied to the account, and audit events — plus a
+chat conversations (a candidate's own threads, with the company's messages in them), chat messages
+sent, job views tied to the account, and audit events — plus a
 `processing` block (purposes, recipients, the automated processing, retention, rights; Art. 15(1)).
 Rate-limited to 2/day. For a company it contains the company's own data, not its applicants'.
 
@@ -67,7 +68,8 @@ live application that used that résumé while the owner's account exists; every
    same transaction**, so they leave the public site, sitemap and search immediately. A jobseeker
    leaves employers' applicant boards and the talent directory at once, companies can no longer
    download their résumés, and a status change on their applications is refused, so nothing more
-   is emailed to them or seats them in a chat.
+   is emailed to them and no chat is opened with them. Their chats leave the company's inbox, take
+   no messages, and are deleted with the account.
 2. Deletes the Clerk user (revokes sessions) and de-indexes the postings from Algolia.
 3. After 30 days the retention sweep (`workflows/retention.workflow.ts`) deletes the stored
    **files first** (résumés, generated CVs, logo), then the database rows. A user whose files could
