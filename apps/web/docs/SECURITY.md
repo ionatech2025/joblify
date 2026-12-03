@@ -240,8 +240,9 @@ module, `lib/chat/thread.ts`, owns every chat read, rule and write:
 - The check is made in the transaction that writes the message, after `lockForSend` holds the
   company's profile, the applications (or intern subscriptions) and the threads, in that order. So a
   message may land before a leave, rejection, withdrawal, unsubscribe, removal or revocation, never
-  after it. Removing a job locks all its applications in the same order (`closeOpenApplications`),
-  which covers a candidate already `HIRED`. One limit: an account deleted in the same instant takes
+  after it. Removing a job locks every application of a live account in the same order
+  (`closeOpenApplications`), which covers a candidate already `HIRED` and one being moved back from
+  Rejected. A deleted account's applications are left to the nightly retention run. One limit: an account deleted in the same instant takes
   none of those locks, so one message can land as it commits.
 - After an upheld report the company reads nothing of that job's chats (issue #138): no names, no
   messages, no counts, and the poll returns 404. The layout, the Everyone pane, the thread page and

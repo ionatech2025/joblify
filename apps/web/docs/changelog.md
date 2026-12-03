@@ -4,8 +4,11 @@
 
 - **Leaving keeps your place:** Leave chat and Reopen chat refresh the page in place, so keyboard and
   screen-reader focus stays on the button instead of jumping to the top of the page.
-- **No deadlock with the nightly cleanup:** removing a job no longer locks its rejected and withdrawn
-  applications, which the 02:00 UTC retention run may be deleting at the same moment.
+- **No deadlock with the nightly cleanup:** removing a job no longer locks or closes the applications
+  of deleted accounts, which the 02:00 UTC retention run may be deleting at the same moment. It still
+  locks every live candidate's, so a rejected candidate moved back meanwhile is closed too.
+- **Leaving says so:** leaving or reopening a chat shows a short confirmation that screen readers
+  announce.
 - **Runbooks:** the incident steps now say never to roll back past the private chat switch.
 
 ## 2026-12-03 — Private chat threads: late room posts
