@@ -6,4 +6,9 @@
 -- here and nowhere after. See 20261202130000_chat_threads for the function.
 SET LOCAL lock_timeout = '5s';
 
+-- Since step 1, leaving also makes the thread, without backfilledAt. The run
+-- below marks leavers only among threads that have it, so a candidate who left,
+-- was added back and leaves again as it starts would come out as still in.
+UPDATE chat_threads SET "backfilledAt" = "createdAt" WHERE "backfilledAt" IS NULL;
+
 SELECT * FROM chat_threads_backfill(reconcile_departures => true);
