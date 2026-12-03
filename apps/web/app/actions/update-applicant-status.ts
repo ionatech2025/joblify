@@ -92,6 +92,13 @@ export async function updateApplicantStatus(
           data: { status },
         });
         if (count === 0) throw new StatusMovedError();
+        // The update may have waited on a job removal that locked this row, and
+        // its filter read the job before that removal committed. Read it again.
+        const job = await tx.jobPost.findUniqueOrThrow({
+          where: { id: application.jobPostId },
+          select: { deletedAt: true },
+        });
+        if (job.deletedAt) throw new StatusMovedError();
         await tx.notification.create({
           data: {
             userId: application.jobSeekerId,

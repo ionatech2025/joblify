@@ -63,6 +63,8 @@ vi.mock('@/lib/audit', () => ({
       $queryRaw: rowStillThere,
       jobApplication: { create: m.appCreate, update: m.appUpdate, updateMany: m.appUpdateMany },
       notification: { create: m.notifCreate },
+      // The job is read again after the update; it is still live here.
+      jobPost: { findUniqueOrThrow: async () => ({ deletedAt: null }) },
       chatArea: { findUnique: m.chatAreaFindUnique },
     }),
 }));
