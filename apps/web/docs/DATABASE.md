@@ -343,8 +343,9 @@ deploy is blocked. Do not deploy a chat migration around 02:00 UTC, when retenti
 users: the two can deadlock, and one of them fails.
 
 Creating the tables locks `users`, `chat_areas` and `notifications` for moments. The copy runs in the
-next migration, and blocks notification writes only from its last two steps to its commit: 221 ms at
-50,000 messages on a local Postgres. Do not add work after that lock that grows with the messages.
+next migration, and blocks notification writes only from its last two steps to its commit: 145 ms at
+10,000 company messages and 2.2 s at 50,000, on a busy local Postgres. Do not add work after that
+lock that grows with the messages.
 
 Deploy 2 removed `ChatParticipant`, `ChatMessage` and `backfilledAt` from the Prisma schema, so no
 code can read them. The tables and the column stay until deploy 3, so a `prisma migrate dev` diff
