@@ -351,11 +351,19 @@ Deploy 2 removed `ChatParticipant`, `ChatMessage` and `backfilledAt` from the Pr
 code can read them. The tables and the column stay until deploy 3, so a `prisma migrate dev` diff
 proposes dropping them: hand-remove those DROPs.
 
-The old build keeps serving while deploy 2 builds, after its migration has run. A small migration in
-the next deploy runs `chat_threads_backfill()` once more to copy what that build wrote. Ship it
-straight after deploy 2, and do not run the function again before deploy 3: it decides who could
-read a room post from seats, and nothing keeps seats up to date after the switch, so a post a stale
-preview makes in an old room would reach a candidate rejected since.
+The old build keeps serving while deploy 2 builds, after its migration has run. A later migration,
+`20261203170000_chat_threads_stragglers`, copies what that build wrote, and anything a stale preview
+wrote to a room since. The function decides who could read a room post from seats, and nothing keeps
+seats up to date after the switch. So the migration sets aside, for its own run, the seats of
+candidates whose chat is closed now (left, out of the job's process, or not subscribed as an intern),
+and puts them back. Such a candidate also misses a late post sent while they were still in, because a
+seat cannot say when it ended. Do not call the function by itself after the switch: it would copy a
+late room post to a candidate rejected since. Deploy 3 must set those seats aside the same way.
+
+Thread code serves while this migration runs. Sends, leave and reopen in a thread that receives a late
+post wait from the copy's sort-key step to its commit (3.4 s at 10,000 company messages on a local
+Postgres), and a deadlock with a message to everyone is possible. The migration retries the copy up to
+six times on a deadlock or lock timeout, each try undone first, so it fails only if all six do.
 
 After deploy 2, roll forward only. The build before it reads the shared rooms by seats frozen at the
 switch, so a rollback would reopen a room to everyone rejected, withdrawn or departed since.
