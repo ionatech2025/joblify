@@ -77,7 +77,13 @@ async function revokeInTx(
   // pipelines, and the publish gate keeps them down until it is verified again.
   const jobs = await tx.jobPost.findMany({
     where: { companyId: company.userId, status: 'PUBLISHED', deletedAt: null },
-    select: { id: true, title: true, applications: { select: { jobSeekerId: true } } },
+    select: {
+      id: true,
+      title: true,
+      // Not deleted accounts: nobody reads their notifications, and the nightly
+      // purge may delete one as this transaction warns it.
+      applications: { where: { jobSeeker: { deletedAt: null } }, select: { jobSeekerId: true } },
+    },
   });
   const jobIds = jobs.map((j) => j.id);
   // By company, not by the ids above: the update above holds the profile row,
@@ -313,7 +319,12 @@ export async function resolveJobReport(
           title: true,
           companyId: true,
           deletedAt: true,
-          applications: { select: { jobSeekerId: true } },
+          // Not deleted accounts: nobody reads their notifications, and the nightly
+          // purge may delete one as this transaction warns it.
+          applications: {
+            where: { jobSeeker: { deletedAt: null } },
+            select: { jobSeekerId: true },
+          },
           company: { select: { companyProfile: { select: { id: true, companyName: true } } } },
         },
       },
