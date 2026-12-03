@@ -1,162 +1,102 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { ShieldCheck } from 'lucide-react';
 import { requireRole } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { ownThreadIn, viewThread } from '@/lib/chat/thread';
 import { ChatThreadLive } from '@/app/components/chat/chat-thread-live';
 import { ChatComposer } from '@/app/components/chat/chat-composer';
-import { LATEST_MESSAGES_TAKE, toChatMessages } from '@/app/components/chat/latest-messages';
+import { ClosedNotice } from '@/app/components/chat/closed-notice';
 import { Breadcrumb, ControlPanel } from '@/app/components/console/control-panel';
 import { Badge } from '@/app/components/ui/badge';
-import { LeaveChatButton } from './leave-chat-button';
+import { LeaveChatButton, ReopenChatButton } from './leave-chat-button';
 
 export const metadata = { title: 'Chat' };
 
 type Params = Promise<{ id: string }>;
 
-// Seeker view of a chat area. Access = membership; sendChatMessage re-checks
-// on every post.
-export default async function JobseekerChatAreaPage({ params }: { params: Params }) {
+// The candidate's private thread with one company. viewThread is the gate;
+// sendChatMessage re-checks on every post.
+export default async function JobseekerChatPage({ params }: { params: Params }) {
   const { id } = await params;
   const user = await requireRole('JOB_SEEKER');
 
-  const membership = await db.chatParticipant.findUnique({
-    where: { chatAreaId_userId: { chatAreaId: id, userId: user.id } },
-    include: {
-      chatArea: {
-        include: {
-          company: {
-            select: {
-              companyProfile: { select: { companyName: true, slug: true, verificationStatus: true } },
-            },
-          },
-          jobPost: {
-            select: {
-              title: true,
-              slug: true,
-              deletedAt: true,
-              // Only an upheld report may be called a safety review: a company
-              // can also delete its own job.
-              reports: { where: { status: 'ACTIONED' }, select: { id: true }, take: 1 },
-            },
-          },
-          // Newest window of the thread; toThreadDisplay flips it back to
-          // chronological order below.
-          messages: {
-            orderBy: { createdAt: 'desc' },
-            take: LATEST_MESSAGES_TAKE,
-            include: { sender: { select: { firstName: true, lastName: true, email: true } } },
-          },
-        },
-      },
-    },
-  });
-  if (!membership) notFound();
+  const view = await viewThread(id, user.id);
+  if (!view || view.party !== 'CANDIDATE') {
+    // A link from before threads names the job's chat area: open the reader's
+    // own thread in it, and nothing else.
+    const own = await ownThreadIn(id, user.id);
+    if (own) redirect(`/jobseeker/chats/${own}`);
+    notFound();
+  }
 
-  const area = membership.chatArea;
-  const companyName = area.company.companyProfile?.companyName ?? 'Company';
-  const companySlug = area.company.companyProfile?.slug ?? null;
-  const jobRemoved = Boolean(area.jobPost?.deletedAt);
-  const employerRevoked = area.company.companyProfile?.verificationStatus !== 'VERIFIED';
-  const initial = toChatMessages(area.messages, {
-    userId: user.id,
-    companyId: area.companyId,
-    companyName,
-  });
-
+  const h = view.header;
   return (
     <main>
-      {/* The "All chats" back-link is gone — the breadcrumb's first crumb is
-          that link. */}
       <ControlPanel
         breadcrumb={
           <Breadcrumb
-            items={[{ label: 'Chats', href: '/jobseeker/chats' }, { label: area.title }]}
+            items={[{ label: 'Chats', href: '/jobseeker/chats' }, { label: h.areaTitle }]}
           />
         }
       />
       <div className="mx-auto grid w-full max-w-6xl grid-cols-1 items-start gap-4 px-3 py-3 sm:px-4 lg:grid-cols-[minmax(0,1fr)_260px]">
         <section className="lg:col-span-2">
           <p className="text-fg-muted text-[13px]">
-            {companyName}
-            {area.jobPost ? (
+            A private chat with {h.companyName}
+            {h.job ? (
               <>
-                {' · about the '}
-                <Link href={`/jobs/${area.jobPost.slug}`} className="text-brand underline">
-                  {area.jobPost.title}
+                {' about the '}
+                <Link href={`/jobs/${h.job.slug}`} className="text-brand underline">
+                  {h.job.title}
                 </Link>
-                {' role.'}
+                {' role. Other candidates cannot see it.'}
               </>
             ) : (
-              ' · virtual-intern chat area.'
+              ' for its virtual interns. Other interns cannot see it.'
             )}
           </p>
         </section>
 
         <section>
-          {employerRevoked ? (
-            <div
-              role="note"
-              className="text-warn bg-warn-subtle rounded-card border-warn/25 mb-3 border px-4 py-3 text-sm"
-            >
-              <p className="m-0 font-semibold">This employer is no longer verified on Joblify.</p>
-              <p className="m-0 mt-1">
-                They can no longer message you here. Do not send money or personal documents to
-                anyone who contacts you about them.
-              </p>
-            </div>
-          ) : jobRemoved ? (
-            <div
-              role="note"
-              className="text-warn bg-warn-subtle rounded-card border-warn/25 mb-3 border px-4 py-3 text-sm"
-            >
-              {area.jobPost?.reports.length ? (
-                <>
-                  <p className="m-0 font-semibold">This job was removed after a safety review.</p>
-                  <p className="m-0 mt-1">
-                    The employer can no longer message you here. Do not send money or personal
-                    documents to anyone who contacts you about it.
-                  </p>
-                </>
-              ) : (
-                <p className="m-0">This job was removed, so this chat is closed to new messages.</p>
-              )}
-            </div>
-          ) : null}
-          <ChatThreadLive chatAreaId={area.id} currentUserId={user.id} initial={initial} />
-          {!jobRemoved && !employerRevoked && <ChatComposer chatAreaId={area.id} />}
+          {view.closed && <ClosedNotice reason={view.closed} party="CANDIDATE" />}
+          <ChatThreadLive
+            threadId={h.threadId}
+            currentUserId={user.id}
+            initial={{ messages: view.messages, truncated: view.truncated }}
+          />
+          {!view.closed && <ChatComposer to={{ threadId: h.threadId }} />}
         </section>
 
         <aside className="o-sheet flex flex-col gap-4 p-3.5">
           <div>
             <h2 className="border-border text-fg-muted mb-2 border-b pb-1.5 text-[12px] font-semibold tracking-wider uppercase">
-              Room details
+              Chat details
             </h2>
             <dl className="m-0 flex flex-col gap-2 text-[13px]">
               <div>
                 <dt className="text-fg-subtle text-[12px]">Company</dt>
                 <dd className="text-fg m-0 font-medium">
-                  {companySlug ? (
+                  {h.companySlug ? (
                     <Link
-                      href={`/companies/${companySlug}`}
+                      href={`/companies/${h.companySlug}`}
                       className="text-brand no-underline hover:underline"
                     >
-                      {companyName}
+                      {h.companyName}
                     </Link>
                   ) : (
-                    companyName
+                    h.companyName
                   )}
                 </dd>
               </div>
               <div>
                 <dt className="text-fg-subtle text-[12px]">Context</dt>
                 <dd className="m-0 mt-0.5">
-                  {area.jobPost ? (
+                  {h.job ? (
                     <Link
-                      href={`/jobs/${area.jobPost.slug}`}
+                      href={`/jobs/${h.job.slug}`}
                       className="text-brand text-[13px] no-underline hover:underline"
                     >
-                      {area.jobPost.title}
+                      {h.job.title}
                     </Link>
                   ) : (
                     <Badge tone="neutral">Virtual interns</Badge>
@@ -178,7 +118,11 @@ export default async function JobseekerChatAreaPage({ params }: { params: Params
           </div>
 
           <div>
-            <LeaveChatButton chatAreaId={area.id} title={area.title} />
+            {h.left ? (
+              <ReopenChatButton threadId={h.threadId} />
+            ) : (
+              <LeaveChatButton threadId={h.threadId} />
+            )}
           </div>
         </aside>
       </div>

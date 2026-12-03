@@ -29,8 +29,17 @@ const application: Destination = (p) =>
 const applicants: Destination = (p) => under('/company/applicants/', p.jobId);
 const jobPage: Destination = (p) => under('/jobs/', p.jobSlug);
 const subscribers: Destination = () => '/company/jobseekers?filter=subscribed';
-const chat: Destination = (p) => under('/jobseeker/chats/', p.chatAreaId);
-const companyChat: Destination = (p) => under('/company/chats/', p.chatAreaId);
+// A thread-era chat payload names the thread and its area (`chatThreadId`,
+// `areaId`). A room-era one names only the area as `chatAreaId`: the candidate's
+// /jobseeker/chats/<area> resolves to their own thread, and the company's
+// /company/chats/<area> is the job's inbox.
+const chat: Destination = (p) =>
+  under('/jobseeker/chats/', p.chatThreadId) ?? under('/jobseeker/chats/', p.chatAreaId);
+const companyChat: Destination = (p) => {
+  const area = under('/company/chats/', p.areaId);
+  const thread = under('/', p.chatThreadId);
+  return area && thread ? area + thread : under('/company/chats/', p.chatAreaId);
+};
 
 /**
  * The destinations follow the payloads the writers in app/actions actually

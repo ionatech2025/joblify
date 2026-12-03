@@ -14,6 +14,7 @@ vi.hoisted(() => {
 });
 
 import { db } from '@/lib/db';
+import { viewThread } from '@/lib/chat/thread';
 import { L, LEGACY_MESSAGES, LEGACY_ROOMS_SQL, LEGACY_USER_IDS } from './helpers/chat-legacy-rooms';
 
 type Counts = { threads_added: number; copies_added: number; unplaced: number };
@@ -389,6 +390,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
       [L.kim]: false,
       [L.hal]: false,
     });
+
+    // What the thread code makes of it: the one who left is closed as left, the
+    // one rejected by their stage, the one re-shortlisted without a seat not at all.
+    const closed = async (room: string, candidate: string) => {
+      const view = await viewThread((await threadOf(room, candidate)).id, candidate);
+      return view && !view.moderated ? view.closed : view;
+    };
+    expect(await closed(L.roomR, L.ben)).toBe('CANDIDATE_LEFT');
+    expect(await closed(L.roomR, L.hal)).toBeNull();
+    expect(await closed(L.roomX, L.kim)).toBe('JOB_MODERATED');
+    await stage(L.hal, 'REJECTED');
+    expect(await closed(L.roomR, L.hal)).toBe('NOT_IN_PROCESS');
   });
 
   it('does not call a re-shortlisted candidate without a seat a leaver', async () => {

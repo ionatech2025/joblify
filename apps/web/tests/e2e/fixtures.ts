@@ -57,8 +57,8 @@ export async function ensureE2eFixtures(
     update: { deletedAt: null, userId: jobseeker.id },
   });
 
-  // A job the e2e company "owns", with a chat area both e2e accounts share —
-  // backs the applicant-status and chat specs.
+  // A job the e2e company "owns", with a chat area holding the two e2e
+  // accounts' private thread — backs the applicant-status and chat specs.
   const job = await db.jobPost.upsert({
     where: { slug: FIXTURE_JOB_SLUG },
     create: {
@@ -88,20 +88,19 @@ export async function ensureE2eFixtures(
     update: {},
     select: { id: true },
   });
-  await Promise.all(
-    [company.id, jobseeker.id].map((userId) =>
-      db.chatParticipant.upsert({
-        where: { chatAreaId_userId: { chatAreaId: chatArea.id, userId } },
-        create: { chatAreaId: chatArea.id, userId },
-        update: {},
-      }),
-    ),
-  );
-  await db.chatMessage.upsert({
+  // candidateLeftAt cleared each run: a spec that leaves must not close the
+  // thread for the next run.
+  const thread = await db.chatThread.upsert({
+    where: { chatAreaId_candidateId: { chatAreaId: chatArea.id, candidateId: jobseeker.id } },
+    create: { chatAreaId: chatArea.id, candidateId: jobseeker.id },
+    update: { candidateLeftAt: null },
+    select: { id: true },
+  });
+  await db.chatThreadMessage.upsert({
     where: { id: FIXTURE_MESSAGE_ID },
     create: {
       id: FIXTURE_MESSAGE_ID,
-      chatAreaId: chatArea.id,
+      threadId: thread.id,
       senderId: company.id,
       kind: 'TEXT',
       body: 'Welcome — this is the e2e fixture chat area.',
@@ -109,17 +108,18 @@ export async function ensureE2eFixtures(
     update: {},
   });
 
-  // Reset to SUBMITTED each run so the applicant-status e2e test (which moves
-  // it to SHORTLISTED) is repeatable.
+  // Reset to SHORTLISTED each run: a chat stage, so the thread above stays open
+  // for the chat specs, and one the applicant-status spec (which steps one stage
+  // either way) can always move from.
   await db.jobApplication.upsert({
     where: { jobPostId_jobSeekerId: { jobPostId: job.id, jobSeekerId: jobseeker.id } },
     create: {
       jobPostId: job.id,
       jobSeekerId: jobseeker.id,
       resumeId: resume.id,
-      status: 'SUBMITTED',
+      status: 'SHORTLISTED',
     },
-    update: { status: 'SUBMITTED' },
+    update: { status: 'SHORTLISTED' },
   });
 
   // Each run's status-change test genuinely triggers update-applicant-status.ts's

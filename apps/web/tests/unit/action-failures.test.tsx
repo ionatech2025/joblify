@@ -32,7 +32,7 @@ import { ApplicationsList } from '@/app/(authenticated)/jobseeker/applications/a
 import { WithdrawButton } from '@/app/(authenticated)/jobseeker/applications/[id]/withdraw-button';
 import { DigestPreference } from '@/app/(authenticated)/jobseeker/notifications/digest-preference';
 import { ChatAreaButton } from '@/app/company/chats/chat-area-button';
-import { AddParticipantButton } from '@/app/company/chats/[id]/add-participant-button';
+import { StartChatButton } from '@/app/company/chats/[id]/start-chat-button';
 import { InviteButtons } from '@/app/company/jobseekers/invite-buttons';
 import { ShareJobForm } from '@/app/company/jobseekers/share-job-form';
 import { PostJobForm } from '@/app/company/jobs/new/post-job-form';
@@ -56,7 +56,7 @@ const m = vi.hoisted(() => ({
   withdrawApplication: vi.fn(),
   setDigestOptIn: vi.fn(),
   openVirtualInternChatArea: vi.fn(),
-  addChatParticipant: vi.fn(),
+  openChatThread: vi.fn(),
   shareJobWithJobseeker: vi.fn(),
   postJob: vi.fn(),
   updateJob: vi.fn(),
@@ -91,7 +91,7 @@ vi.mock('@/app/actions/email-preferences', () => ({ setDigestOptIn: m.setDigestO
 vi.mock('@/app/actions/chat', () => ({
   openVirtualInternChatArea: m.openVirtualInternChatArea,
   openJobChatArea: vi.fn(),
-  addChatParticipant: m.addChatParticipant,
+  openChatThread: m.openChatThread,
   addVirtualInternToChat: vi.fn(),
 }));
 vi.mock('@/app/actions/share-job', () => ({ shareJobWithJobseeker: m.shareJobWithJobseeker }));
@@ -340,11 +340,11 @@ const cases: Case[] = [
     run: click('Create virtual-intern chat area'),
   },
   {
-    name: 'add a chat participant',
-    action: m.addChatParticipant,
+    name: 'start a conversation',
+    action: m.openChatThread,
     returns: true,
-    ui: () => <AddParticipantButton chatAreaId="ca1" jobSeekerUserId="u1" />,
-    run: click('Add'),
+    ui: () => <StartChatButton chatAreaId="ca1" candidateId="u1" />,
+    run: click('Start'),
   },
   {
     name: 'invite a jobseeker',

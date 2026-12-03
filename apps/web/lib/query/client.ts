@@ -43,7 +43,7 @@ export function getQueryClient(): QueryClient {
 // Centralized query keys so refetch / invalidate stay in sync across the app.
 export const queryKeys = {
   notifications: () => ['notifications'] as const,
-  chatMessages: (chatAreaId: string) => ['chat-messages', chatAreaId] as const,
+  chatMessages: (threadId: string) => ['chat-messages', threadId] as const,
   applications: (userId: string) => ['applications', userId] as const,
   // Prefixed by applications(userId), so invalidating that refreshes every filter.
   applicationsByStatus: (userId: string, status: string | null) =>

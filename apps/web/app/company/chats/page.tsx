@@ -7,6 +7,7 @@ import { Breadcrumb, ControlPanel } from '@/app/components/console/control-panel
 import { ListView, type ListColumn } from '@/app/components/console/list-view';
 import { Badge } from '@/app/components/ui/badge';
 import { EmptyState } from '@/app/components/ui/empty-state';
+import { TimeStamp } from '@/app/components/ui/timestamp';
 import { ChatAreaButton } from './chat-area-button';
 
 export const metadata = { title: 'Chat areas' };
@@ -16,25 +17,33 @@ type AreaRow = {
   title: string;
   kind: 'JOB' | 'VIRTUAL_INTERN';
   jobTitle: string | null;
-  participants: number;
-  messages: number;
+  conversations: number;
+  awaiting: number;
+  updatedAt: Date;
 };
 
 // Company chat hub: one area per job (created on demand) plus the single
 // virtual-intern area (flowchart: "create job specific chat area" / "create
-// virtual intern chat area").
+// virtual intern chat area"). Each area holds one private thread per candidate.
+// Deleted accounts are not counted, as on the applicants page.
 export default async function CompanyChatsPage() {
   const user = await requireRole('COMPANY');
 
-  const [areas, jobsWithoutArea] = await Promise.all([
+  const live = { candidate: { deletedAt: null } };
+  const [areas, awaiting, jobsWithoutArea] = await Promise.all([
     db.chatArea.findMany({
       where: { companyId: user.id },
       orderBy: { updatedAt: 'desc' },
       take: 100,
       include: {
         jobPost: { select: { title: true } },
-        _count: { select: { participants: true, messages: true } },
+        _count: { select: { threads: { where: live } } },
       },
+    }),
+    db.chatThread.groupBy({
+      by: ['chatAreaId'],
+      where: { ...live, chatArea: { companyId: user.id }, lastFromCandidate: true },
+      _count: { _all: true },
     }),
     db.jobPost.findMany({
       where: { companyId: user.id, deletedAt: null, chatArea: { is: null } },
@@ -51,8 +60,9 @@ export default async function CompanyChatsPage() {
     title: a.title,
     kind: a.kind,
     jobTitle: a.jobPost?.title ?? null,
-    participants: a._count.participants,
-    messages: a._count.messages,
+    conversations: a._count.threads,
+    awaiting: awaiting.find((g) => g.chatAreaId === a.id)?._count._all ?? 0,
+    updatedAt: a.updatedAt,
   }));
 
   const columns: ListColumn<AreaRow>[] = [
@@ -88,19 +98,26 @@ export default async function CompanyChatsPage() {
         ),
     },
     {
-      key: 'participants',
-      header: 'Participants',
+      key: 'conversations',
+      header: 'Conversations',
       align: 'end',
       hideBelow: 'sm',
-      cell: (a) => <span className="text-fg-muted tabular-nums">{a.participants}</span>,
-      aggregate: (r) => r.reduce((n, x) => n + x.participants, 0),
+      cell: (a) => <span className="text-fg-muted tabular-nums">{a.conversations}</span>,
+      aggregate: (r) => r.reduce((n, x) => n + x.conversations, 0),
     },
     {
-      key: 'messages',
-      header: 'Messages',
+      key: 'awaiting',
+      header: 'Awaiting reply',
       align: 'end',
-      cell: (a) => <span className="text-fg-muted tabular-nums">{a.messages}</span>,
-      aggregate: (r) => r.reduce((n, x) => n + x.messages, 0),
+      cell: (a) => <span className="text-fg-muted tabular-nums">{a.awaiting}</span>,
+      aggregate: (r) => r.reduce((n, x) => n + x.awaiting, 0),
+    },
+    {
+      key: 'activity',
+      header: 'Last activity',
+      align: 'end',
+      hideBelow: 'md',
+      cell: (a) => <TimeStamp value={a.updatedAt} className="text-fg-muted" />,
     },
     {
       key: 'actions',
@@ -126,13 +143,14 @@ export default async function CompanyChatsPage() {
       />
       <ConsoleWidth className="max-w-5xl py-3">
         <p className="text-fg-muted mb-2 text-[13px]">
-          Job-specific rooms for shortlisted applicants, plus one room for your virtual interns.
+          One private conversation per candidate for each job, plus your virtual interns. Candidates
+          never see each other.
         </p>
         {rows.length === 0 ? (
           <EmptyState
             icon={<MessagesSquare />}
             title="No chat areas yet"
-            description="Create one for a job below, or open your virtual-intern area. Shortlisted applicants join their job's area automatically."
+            description="Create one for a job below, or open your virtual-intern area. Shortlisting an applicant opens a private conversation with them."
           />
         ) : (
           <ListView

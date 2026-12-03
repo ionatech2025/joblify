@@ -1,5 +1,6 @@
 'use server';
 
+import { randomUUID } from 'node:crypto';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { updateTag } from 'next/cache';
@@ -7,13 +8,26 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { requireUser, requireRole, assertPlan, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { withAudit } from '@/lib/audit';
+import { recordAudit, withAudit } from '@/lib/audit';
 import { tags } from '@/lib/cache';
 import { chatMessageLimit } from '@/lib/ratelimit';
 import { logger } from '@/lib/observability/logger';
 import { type ActionResult, fail, succeed } from '@/lib/action-result';
 import { clientIp } from '@/lib/security/client-ip';
-import { CHAT_JOIN_STATUSES } from '@/lib/applications/transitions';
+import { lockVerified, NotVerified } from '@/lib/companies/verified';
+import {
+  CLOSED_COPY,
+  appendMessage,
+  areaThreads,
+  chatOpenedNotice,
+  companyArea,
+  companyNameOf,
+  ensureThread,
+  findThread,
+  notifyChatMessage,
+  type ParsedMessage,
+} from '@/lib/chat/thread';
+import { personName } from '@/app/components/chat/latest-messages';
 
 async function auditCtx(actorId: string) {
   const h = await headers();
@@ -48,13 +62,7 @@ export async function openJobChatArea(jobPostId: string): Promise<void> {
         },
         (tx) =>
           tx.chatArea.create({
-            data: {
-              kind: 'JOB',
-              companyId: user.id,
-              jobPostId: job.id,
-              title: job.title,
-              participants: { create: { userId: user.id } },
-            },
+            data: { kind: 'JOB', companyId: user.id, jobPostId: job.id, title: job.title },
             select: { id: true },
           }),
       );
@@ -104,7 +112,6 @@ async function ensureVirtualInternChatArea(companyUserId: string): Promise<{ id:
             kind: 'VIRTUAL_INTERN',
             companyId: companyUserId,
             title: `${profile?.companyName ?? 'Company'} · Virtual interns`,
-            participants: { create: { userId: companyUserId } },
           },
           select: { id: true },
         }),
@@ -121,142 +128,77 @@ async function ensureVirtualInternChatArea(companyUserId: string): Promise<{ id:
   }
 }
 
-const NOT_SHORTLISTED = "Only candidates you've shortlisted for this job can join its chat area.";
-
-class NoChatSeatError extends Error {}
-
-async function lockChatEligibleApplication(
-  tx: Prisma.TransactionClient,
-  jobPostId: string | null,
-  jobSeekerId: string,
-): Promise<boolean> {
-  const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM job_applications
-     WHERE "jobPostId" = ${jobPostId}::uuid
-       AND "jobSeekerId" = ${jobSeekerId}::uuid
-       AND status::text IN (${Prisma.join(CHAT_JOIN_STATUSES)})
-       FOR UPDATE`;
-  return rows.length > 0;
-}
-
-// Add a job seeker to one of the company's chat areas (flowchart: "add seeker
-// of choice to job specific chat area" / "add virtual interns of interest").
-// JOB_UC_14.0: both add-to-job-chat and add-to-VI-chat are premium outreach
-// actions (addVirtualInternToChat below delegates here, so gating once here
-// covers both entry points).
-export async function addChatParticipant(
+// Start (or find) the company's private thread with one candidate in one of
+// its areas, and tell the candidate when it is new. JOB_UC_14.0: messaging a
+// candidate is a premium outreach action.
+async function startThread(
+  companyUserId: string,
   chatAreaId: string,
-  jobSeekerUserId: string,
-): Promise<ActionResult> {
-  const user = await requireRole('COMPANY');
-  assertPlan(user, 'PRO');
-
+  candidateId: string,
+): Promise<ActionResult<{ threadId: string }>> {
   const area = await db.chatArea.findFirst({
-    where: { id: chatAreaId, companyId: user.id },
-    select: { id: true, kind: true, title: true, jobPostId: true },
+    where: { id: chatAreaId, companyId: companyUserId },
+    select: {
+      id: true,
+      title: true,
+      company: { select: { companyProfile: { select: { companyName: true } } } },
+    },
   });
   if (!area) throw new AuthError('FORBIDDEN');
 
-  const profile = await db.companyProfile.findUnique({
-    where: { userId: user.id },
-    select: { verificationStatus: true },
-  });
-  if (profile?.verificationStatus && profile.verificationStatus !== 'VERIFIED') {
-    return fail('Only verified companies can add participants to chat.');
-  }
-
-  const seeker = await db.user.findFirst({
-    where: { id: jobSeekerUserId, userType: 'JOB_SEEKER', deletedAt: null },
-    select: { id: true, jobSeekerProfile: { select: { profileType: true } } },
-  });
-  if (!seeker) return fail('Job seeker not found.');
-  if (area.kind === 'VIRTUAL_INTERN') {
-    if (seeker.jobSeekerProfile?.profileType !== 'VIRTUAL_INTERN') {
-      return fail('Only virtual-intern profiles can join a virtual-intern chat area.');
-    }
-    // Subscribing is the seeker's consent to hear from the company as an
-    // intern; without it, any public profile could be seated in a group chat.
-    const subscribed = await db.companySubscription.findUnique({
-      where: {
-        companyId_jobSeekerId_profileType: {
-          companyId: user.id,
-          jobSeekerId: seeker.id,
-          profileType: 'VIRTUAL_INTERN',
-        },
-      },
-      select: { id: true },
-    });
-    if (!subscribed) {
-      return fail(
-        'Only virtual interns who subscribe to your company can join its virtual-intern chat.',
-      );
-    }
-  }
-  if (area.kind === 'JOB') {
-    const seat =
-      area.jobPostId &&
-      (await db.jobApplication.findFirst({
-        where: {
-          jobPostId: area.jobPostId,
-          jobSeekerId: seeker.id,
-          status: { in: [...CHAT_JOIN_STATUSES] },
-        },
-        select: { id: true },
-      }));
-    if (!seat) return fail(NOT_SHORTLISTED);
-  }
-
-  const already = await db.chatParticipant.findUnique({
-    where: { chatAreaId_userId: { chatAreaId: area.id, userId: seeker.id } },
-    select: { chatAreaId: true },
-  });
-  if (already) return succeed();
-
+  const ctx = await auditCtx(companyUserId);
   try {
-    await withAudit(
-      await auditCtx(user.id),
-      {
-        action: 'CHAT_PARTICIPANT_ADDED',
-        entity: 'chat_area',
-        entityId: area.id,
-        after: () => ({ userId: seeker.id }),
-      },
-      async (tx) => {
-        if (
-          area.kind === 'JOB' &&
-          !(await lockChatEligibleApplication(tx, area.jobPostId, seeker.id))
-        ) {
-          throw new NoChatSeatError();
-        }
-        await tx.chatParticipant.create({ data: { chatAreaId: area.id, userId: seeker.id } });
+    const r = await db.$transaction(async (tx) => {
+      await lockVerified(tx, companyUserId);
+      const r = await ensureThread(tx, area.id, candidateId);
+      if (r.ok && r.created) {
         await tx.notification.create({
-          data: {
-            userId: seeker.id,
-            kind: 'CHAT_AREA_ADDED',
-            payload: {
-              chatAreaId: area.id,
-              message: `You were added to the chat area “${area.title}”.`,
-            },
-          },
+          data: chatOpenedNotice(
+            candidateId,
+            r.thread,
+            area.company.companyProfile?.companyName ?? 'An employer',
+            area.title,
+          ),
         });
-      },
-    );
+        await recordAudit(tx, ctx, {
+          action: 'CHAT_PARTICIPANT_ADDED',
+          entity: 'chat_thread',
+          entityId: r.thread.id,
+          after: () => ({ chatAreaId: area.id, userId: candidateId }),
+        });
+      }
+      return r;
+    });
+    if (!r.ok) return fail(r.error);
+    if (r.created) updateTag(tags.notifications(candidateId));
+    return succeed({ threadId: r.thread.id });
   } catch (err) {
-    if (err instanceof NoChatSeatError) return fail(NOT_SHORTLISTED);
+    if (err instanceof NotVerified) return fail('Only verified companies can message candidates.');
     throw err;
   }
-
-  updateTag(tags.notifications(seeker.id));
-  return succeed();
 }
 
-// Directory shortcut: put a virtual intern straight into the company's VI
-// area, creating the area on first use.
+// The company's Start button in the inbox and Message on the applicants board.
+// Redirects into the thread; an expected refusal comes back as a result.
+export async function openChatThread(
+  chatAreaId: string,
+  candidateId: string,
+): Promise<ActionResult> {
+  const user = await requireRole('COMPANY');
+  assertPlan(user, 'PRO');
+  const r = await startThread(user.id, chatAreaId, candidateId);
+  if (!r.ok) return r;
+  redirect(`/company/chats/${chatAreaId}/${r.data.threadId}`);
+}
+
+// Directory shortcut: open a private thread with a virtual intern in the
+// company's VI area, creating the area on first use.
 export async function addVirtualInternToChat(jobSeekerUserId: string): Promise<ActionResult> {
   const user = await requireRole('COMPANY');
   assertPlan(user, 'PRO');
   const area = await ensureVirtualInternChatArea(user.id);
-  return addChatParticipant(area.id, jobSeekerUserId);
+  const r = await startThread(user.id, area.id, jobSeekerUserId);
+  return r.ok ? succeed() : r;
 }
 
 const MessageSchema = z.object({
@@ -281,26 +223,29 @@ const MessageSchema = z.object({
     .or(z.literal('')),
 });
 
+export type ChatTarget = { threadId: string } | { everyoneIn: string };
+
 // Discriminated result for sendChatMessage so the composer can surface
 // expected failures inline instead of losing the draft to an error boundary.
 export type SendMessageResult = { ok: true } | { ok: false; error: string };
 
-// Post a message into a chat area the caller belongs to. MATERIAL carries an
-// attachment link; INTERVIEW_DETAILS flags interview logistics (flowchart:
-// "share material, orient & communicate interview details"). Only the area's
-// company may send those two: a job chat holds every shortlisted candidate, and
-// a candidate who could send them could pose as the employer to the rest.
-// Individual messages are not audited — like recruiter notes, the content is
-// sensitive and the volume is high.
+const NO_ACCESS: SendMessageResult = {
+  ok: false,
+  error: 'You no longer have access to this chat.',
+};
+
+// Post into one thread (either party) or, for the company, to every open
+// thread of an area. Interview details come only from the company, so a
+// candidate cannot pose as the employer; a candidate may share material in
+// their own thread. Individual messages are not audited — like recruiter
+// notes, the content is sensitive and the volume is high.
 //
-// Expected failures (rate limit, validation, a seat that is gone, a removed
-// job) return { ok: false } rather than throwing; unexpected ones (auth, DB)
-// still throw. A lost seat is expected because rejection, withdrawal and
-// leaving all remove it, and a thrown error reaches the composer redacted.
-// The prevState parameter exists so the composer can bind chatAreaId and hand
+// Expected failures (rate limit, validation, a closed thread) return
+// { ok: false } rather than throwing; unexpected ones (auth, DB) still throw.
+// The prevState parameter exists so the composer can bind the target and hand
 // the rest straight to useActionState.
 export async function sendChatMessage(
-  chatAreaId: string,
+  to: ChatTarget,
   _prevState: SendMessageResult | null,
   formData: FormData,
 ): Promise<SendMessageResult> {
@@ -311,37 +256,6 @@ export async function sendChatMessage(
     return { ok: false, error: 'You are sending messages too quickly. Please slow down.' };
   }
 
-  const membership = await db.chatParticipant.findUnique({
-    where: { chatAreaId_userId: { chatAreaId, userId: user.id } },
-    select: {
-      chatArea: {
-        select: {
-          companyId: true,
-          title: true,
-          company: {
-            select: { companyProfile: { select: { verificationStatus: true, companyName: true } } },
-          },
-          jobPost: { select: { deletedAt: true } },
-        },
-      },
-    },
-  });
-  if (!membership) return { ok: false, error: 'You no longer have access to this chat.' };
-  // A company only reaches chat once verified, so an unverified owner means an
-  // admin revoked it: the whole room closes, as for a removed job.
-  if (membership.chatArea.company.companyProfile?.verificationStatus !== 'VERIFIED') {
-    return {
-      ok: false,
-      error: 'This employer is no longer verified, so this chat is closed to new messages.',
-    };
-  }
-  // The job was removed, by a moderator or its company: its room stays readable
-  // but nobody posts in it, so a company removed for fraud cannot keep working
-  // the shortlist here.
-  if (membership.chatArea.jobPost?.deletedAt) {
-    return { ok: false, error: 'This job was removed, so this chat is closed to new messages.' };
-  }
-
   const parsed = MessageSchema.safeParse({
     body: formData.get('body'),
     kind: formData.get('kind') ?? 'TEXT',
@@ -350,93 +264,131 @@ export async function sendChatMessage(
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? 'That message cannot be sent.' };
   }
-  if (parsed.data.kind !== 'TEXT' && user.id !== membership.chatArea.companyId) {
-    return { ok: false, error: 'Only the employer can send interview details or materials.' };
+  const msg = {
+    kind: parsed.data.kind,
+    body: parsed.data.body,
+    attachmentUrl: parsed.data.attachmentUrl || null,
+  };
+
+  return 'threadId' in to
+    ? sendToThread(user.id, to.threadId, msg)
+    : sendToEveryone(user.id, to.everyoneIn, msg);
+}
+
+async function sendToThread(
+  userId: string,
+  threadId: string,
+  msg: ParsedMessage,
+): Promise<SendMessageResult> {
+  const t = await findThread(threadId, userId);
+  if (!t) return NO_ACCESS;
+  if (t.closed) return { ok: false, error: CLOSED_COPY[t.closed][t.party] };
+  if (msg.kind === 'INTERVIEW_DETAILS' && t.party !== 'COMPANY') {
+    return { ok: false, error: 'Only the employer can send interview details.' };
   }
 
-  await db.$transaction([
-    db.chatMessage.create({
-      data: {
-        chatAreaId,
-        senderId: user.id,
-        kind: parsed.data.kind,
-        body: parsed.data.body,
-        attachmentUrl: parsed.data.attachmentUrl || null,
-      },
-    }),
-    // Bump so chat lists sort by latest activity.
-    db.chatArea.update({ where: { id: chatAreaId }, data: { updatedAt: new Date() } }),
-  ]);
+  await db.$transaction((tx) => appendMessage(tx, [t.id], userId, msg, null));
 
-  // The company posts interview details and next steps, so everyone else in
-  // the room is told. A busy room bumps each person's one unread row for this
-  // chat (notifications_unread_chat_message_unique) instead of adding rows.
   // Outside the message's transaction: a failure here must not make the sender
   // retry a message that was already posted.
-  if (user.id === membership.chatArea.companyId) {
-    const companyName = membership.chatArea.company.companyProfile?.companyName ?? 'The employer';
-    const payload = JSON.stringify({
-      chatAreaId,
-      message: `${companyName} posted in “${membership.chatArea.title}”.`,
-    });
-    try {
-      const notified = await db.$queryRaw<{ userId: string }[]>`
-        INSERT INTO "notifications" ("userId", "kind", "payload")
-        SELECT p."userId", 'CHAT_MESSAGE'::"NotificationKind", ${payload}::jsonb
-          FROM "chat_participants" p
-         WHERE p."chatAreaId" = ${chatAreaId}::uuid AND p."userId" <> ${user.id}::uuid
-        ON CONFLICT ("userId", ("payload" ->> 'chatAreaId'))
-          WHERE "kind" = 'CHAT_MESSAGE' AND "readAt" IS NULL
-        DO UPDATE SET "payload" = EXCLUDED."payload", "createdAt" = CURRENT_TIMESTAMP
-        RETURNING "userId"`;
-      for (const { userId } of notified) updateTag(tags.notifications(userId));
-    } catch (err) {
-      logger.warn({ err, chatAreaId }, 'chat message notification failed (non-blocking)');
-    }
+  const area = t.chatArea;
+  const [recipientId, message] =
+    t.party === 'COMPANY'
+      ? [t.candidateId, `${companyNameOf(area)} sent you a message about “${area.title}”.`]
+      : [area.companyId, `${personName(t.candidate)} replied in “${area.title}”.`];
+  try {
+    const notified = await notifyChatMessage(
+      [{ userId: recipientId, threadId: t.id }],
+      area.id,
+      message,
+    );
+    for (const id of notified) updateTag(tags.notifications(id));
+  } catch (err) {
+    logger.warn({ err, threadId: t.id }, 'chat message notification failed (non-blocking)');
   }
 
-  // Metadata only — message content is sensitive and high-volume, same
-  // reasoning as the audit-trail exemption noted above.
-  logger.info({ chatAreaId, senderId: user.id, kind: parsed.data.kind }, 'chat message sent');
+  // Metadata only — message content is sensitive and high-volume.
+  logger.info({ threadId: t.id, senderId: userId, kind: msg.kind }, 'chat message sent');
   return { ok: true };
 }
 
-// A job seeker leaves a chat area: only their own seat goes, and the messages
-// they posted stay. Leaving twice changes nothing. A company can still re-add a
-// candidate who stays shortlisted, or a virtual intern who still subscribes.
-export async function leaveChat(chatAreaId: string): Promise<void> {
-  const user = await requireRole('JOB_SEEKER');
-  const id = z.string().uuid().parse(chatAreaId);
+// A broadcast lands only in threads open at this moment: a candidate rejected,
+// gone, or shortlisted later never sees it.
+async function sendToEveryone(
+  userId: string,
+  areaId: string,
+  msg: ParsedMessage,
+): Promise<SendMessageResult> {
+  const area = await companyArea(areaId, userId);
+  if (!area) return NO_ACCESS;
+  const open = (await areaThreads(area)).filter((t) => t.closed === null);
+  if (open.length === 0) {
+    return { ok: false, error: 'There is no open conversation to send this to.' };
+  }
 
+  await db.$transaction((tx) =>
+    appendMessage(
+      tx,
+      open.map((t) => t.id),
+      userId,
+      msg,
+      randomUUID(),
+    ),
+  );
+
+  try {
+    const notified = await notifyChatMessage(
+      open.map((t) => ({ userId: t.candidateId, threadId: t.id })),
+      area.id,
+      `${companyNameOf(area)} posted in “${area.title}”.`,
+    );
+    for (const id of notified) updateTag(tags.notifications(id));
+  } catch (err) {
+    logger.warn({ err, areaId }, 'chat broadcast notification failed (non-blocking)');
+  }
+
+  logger.info(
+    { areaId, senderId: userId, kind: msg.kind, threads: open.length },
+    'chat broadcast sent',
+  );
+  return { ok: true };
+}
+
+class Unchanged extends Error {}
+
+// The candidate sets their own thread's leave mark. Leaving closes sends both
+// ways and keeps the thread readable; only the candidate can reopen it.
+async function setLeft(threadId: string, left: boolean): Promise<void> {
+  const user = await requireRole('JOB_SEEKER');
+  const id = z.string().uuid().parse(threadId);
   try {
     await withAudit(
       await auditCtx(user.id),
       {
-        action: 'CHAT_PARTICIPANT_REMOVED',
-        entity: 'chat_area',
+        action: left ? 'CHAT_PARTICIPANT_REMOVED' : 'CHAT_PARTICIPANT_ADDED',
+        entity: 'chat_thread',
         entityId: id,
         after: () => ({ userId: user.id }),
       },
       async (tx) => {
-        // The private thread that replaces this room must know, or the company
-        // could write to them again there. Before the seat: the copy into
-        // threads holds thread rows, and a rejection waits on the seat.
-        const candidateLeftAt = new Date();
-        await tx.chatThread.upsert({
-          where: { chatAreaId_candidateId: { chatAreaId: id, candidateId: user.id } },
-          create: { chatAreaId: id, candidateId: user.id, candidateLeftAt },
-          update: { candidateLeftAt },
+        const { count } = await tx.chatThread.updateMany({
+          where: { id, candidateId: user.id, candidateLeftAt: left ? null : { not: null } },
+          data: { candidateLeftAt: left ? new Date() : null },
         });
-        const { count } = await tx.chatParticipant.deleteMany({
-          where: { chatAreaId: id, userId: user.id },
-        });
-        // Roll back all of it: there was no seat to remove.
-        if (count === 0) throw new NoChatSeatError();
+        // Roll back the audit row: nothing changed.
+        if (count === 0) throw new Unchanged();
       },
     );
   } catch (err) {
-    if (!(err instanceof NoChatSeatError)) throw err;
+    if (!(err instanceof Unchanged)) throw err;
   }
+  redirect(`/jobseeker/chats/${id}`);
+}
 
-  redirect('/jobseeker/chats');
+export async function leaveChat(threadId: string): Promise<void> {
+  return setLeft(threadId, true);
+}
+
+export async function reopenChat(threadId: string): Promise<void> {
+  return setLeft(threadId, false);
 }

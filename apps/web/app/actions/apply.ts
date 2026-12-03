@@ -252,9 +252,6 @@ export async function withdrawApplication(
           data: { status: 'WITHDRAWN' },
         });
         if (count === 0) throw new ApplicationMovedError();
-        await tx.chatParticipant.deleteMany({
-          where: { userId: user.id, chatArea: { jobPostId: application.jobPost.id } },
-        });
         await tx.notification.create({
           data: {
             userId: application.jobPost.companyId,

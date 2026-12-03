@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { addChatParticipant, addVirtualInternToChat, sendChatMessage } from '@/app/actions/chat';
+import { openChatThread, addVirtualInternToChat, sendChatMessage } from '@/app/actions/chat';
+import { messageForm } from './helpers/message-form';
 import { shareJobWithJobseeker } from '@/app/actions/share-job';
 import { APPLICATION_STATUS_LABEL } from '@/lib/ui/status';
 
@@ -20,12 +21,11 @@ const m = vi.hoisted(() => {
     chatAreaFindFirst: vi.fn(),
     chatAreaFindUnique: vi.fn(),
     chatAreaCreate: vi.fn(),
-    chatAreaUpdate: vi.fn(),
-    chatPartFindUnique: vi.fn(),
-    chatPartCreate: vi.fn(),
+    findThread: vi.fn(),
+    ensureThread: vi.fn(),
+    appendMessage: vi.fn(),
     appFindFirst: vi.fn(),
     subFindUnique: vi.fn(),
-    chatMessageCreate: vi.fn(),
     userFindFirst: vi.fn(),
     companyProfileFindUnique: vi.fn(),
     jobFindFirst: vi.fn(),
@@ -54,14 +54,6 @@ vi.mock('@/lib/db', () => ({
       findFirst: m.chatAreaFindFirst,
       findUnique: m.chatAreaFindUnique,
       create: m.chatAreaCreate,
-      update: m.chatAreaUpdate,
-    },
-    chatParticipant: {
-      findUnique: m.chatPartFindUnique,
-      create: m.chatPartCreate,
-    },
-    chatMessage: {
-      create: m.chatMessageCreate,
     },
     jobApplication: {
       findFirst: m.appFindFirst,
@@ -82,18 +74,36 @@ vi.mock('@/lib/db', () => ({
       create: m.notifCreate,
       findFirst: vi.fn().mockResolvedValue(null),
     },
-    $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
+    $transaction: (fn: (tx: unknown) => unknown) => fn({ notification: { create: m.notifCreate } }),
   },
 }));
 
 vi.mock('@/lib/audit', () => ({
+  recordAudit: async () => {},
   withAudit: (_ctx: unknown, _meta: unknown, fn: (tx: unknown) => unknown) =>
     fn({
       $queryRaw: async () => [{ id: 'app1' }],
       chatArea: { create: m.chatAreaCreate },
-      chatParticipant: { create: m.chatPartCreate },
       notification: { create: m.notifCreate },
     }),
+}));
+
+vi.mock('@/lib/chat/thread', async (original) => ({
+  ...(await original<object>()),
+  findThread: m.findThread,
+  ensureThread: m.ensureThread,
+  appendMessage: m.appendMessage,
+  notifyChatMessage: async () => [],
+}));
+vi.mock('@/lib/companies/verified', () => ({
+  lockVerified: async () => {},
+  NotVerified: class extends Error {},
+}));
+vi.mock('next/navigation', () => ({
+  redirect: (url: string) => {
+    throw new Error(`REDIRECT ${url}`);
+  },
+  unstable_rethrow: () => {},
 }));
 
 vi.mock('next/cache', () => ({ updateTag: m.updateTag }));
@@ -101,6 +111,7 @@ vi.mock('next/headers', () => ({ headers: async () => new Map() }));
 vi.mock('@/lib/observability/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 
 const CHAT_AREA_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const THREAD_ID = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
 const USER_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const JOB_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
@@ -115,13 +126,15 @@ describe('Phase 6: Premium & Future Features (Tests 121–133)', () => {
       kind: 'JOB',
       title: 'Rust Role',
       jobPostId: JOB_ID,
+      company: { companyProfile: { companyName: 'Acme Corp' } },
     });
-    m.appFindFirst.mockResolvedValue({ id: 'app-1' });
     m.chatAreaFindUnique.mockResolvedValue({ id: CHAT_AREA_ID, kind: 'JOB', title: 'Rust Role' });
-    m.chatPartFindUnique.mockResolvedValue(null);
-    m.chatPartCreate.mockResolvedValue({});
-    m.chatMessageCreate.mockResolvedValue({ id: 'msg-1', body: 'Hello candidate' });
-    m.chatAreaUpdate.mockResolvedValue({});
+    m.findThread.mockResolvedValue(null);
+    m.ensureThread.mockResolvedValue({
+      ok: true,
+      created: true,
+      thread: { id: THREAD_ID, chatAreaId: CHAT_AREA_ID },
+    });
     m.userFindFirst.mockResolvedValue({
       id: USER_ID,
       userType: 'JOB_SEEKER',
@@ -190,38 +203,32 @@ describe('Phase 6: Premium & Future Features (Tests 121–133)', () => {
 
   // 126 Phase 6: Premium & Future Features JOB_UC_13.0 Participate in Job-Specific Chat Area (Premium)
   it('126. A message sent by an accepted applicant appears in the conversation thread and is visible to the company', async () => {
-    m.chatPartFindUnique.mockResolvedValue({
-      chatArea: {
-        companyId: 'comp-1',
-        company: { companyProfile: { verificationStatus: 'VERIFIED' } },
-        jobPost: { deletedAt: null },
-      },
+    m.findThread.mockResolvedValue({
+      id: THREAD_ID,
+      candidateId: USER_ID,
+      candidate: { firstName: 'Ada', lastName: null },
+      chatArea: { id: CHAT_AREA_ID, companyId: 'comp-1', title: 'Rust Role', company: {} },
+      party: 'CANDIDATE',
+      closed: null,
     });
-    const fd = new FormData();
-    fd.set('body', 'Thank you for the update! Looking forward to the interview.');
-    const result = await sendChatMessage(CHAT_AREA_ID, null, fd);
+    const body = 'Thank you for the update! Looking forward to the interview.';
+    const result = await sendChatMessage({ threadId: THREAD_ID }, null, messageForm(body));
     expect(result).toEqual({ ok: true });
-    expect(m.chatMessageCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          chatAreaId: CHAT_AREA_ID,
-          senderId: USER_ID,
-          body: 'Thank you for the update! Looking forward to the interview.',
-        }),
-      }),
+    expect(m.appendMessage).toHaveBeenCalledWith(
+      expect.anything(),
+      [THREAD_ID],
+      USER_ID,
+      { kind: 'TEXT', body, attachmentUrl: null },
+      null,
     );
   });
 
   // 127 Phase 6: Premium & Future Features JOB_UC_13.0 Participate in Job-Specific Chat Area (Premium)
   it('127. A rejected, pending, or non-applicant user attempting to access the job-specific chat room is denied', async () => {
-    m.chatPartFindUnique.mockResolvedValue(null); // not a member
-    const fd = new FormData();
-    fd.set('body', 'Unauthorized message');
-    await expect(sendChatMessage(CHAT_AREA_ID, null, fd)).resolves.toEqual({
-      ok: false,
-      error: 'You no longer have access to this chat.',
-    });
-    expect(m.chatMessageCreate).not.toHaveBeenCalled();
+    await expect(
+      sendChatMessage({ threadId: THREAD_ID }, null, messageForm('Unauthorized message')),
+    ).resolves.toEqual({ ok: false, error: 'You no longer have access to this chat.' });
+    expect(m.appendMessage).not.toHaveBeenCalled();
   });
 
   // 128 Phase 6: Premium & Future Features JOB_UC_13.0 Participate in Job-Specific Chat Area (Premium)
@@ -236,11 +243,9 @@ describe('Phase 6: Premium & Future Features (Tests 121–133)', () => {
 
   // 129 Phase 6: Premium & Future Features JOB_UC_14.0 Take Action on Jobseeker Profile (Premium Outreach)
   it('129. A company adds a Jobseeker to an existing job-specific chat area from the Jobseeker profile, and the Jobseeker gains access to that chat', async () => {
-    const result = await addChatParticipant(CHAT_AREA_ID, USER_ID);
-    expect(result).toEqual({ ok: true, data: undefined });
-    expect(m.chatPartCreate).toHaveBeenCalledWith({
-      data: { chatAreaId: CHAT_AREA_ID, userId: USER_ID },
-    });
+    await expect(openChatThread(CHAT_AREA_ID, USER_ID)).rejects.toThrow(
+      `REDIRECT /company/chats/${CHAT_AREA_ID}/${THREAD_ID}`,
+    );
     expect(m.notifCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -257,15 +262,10 @@ describe('Phase 6: Premium & Future Features (Tests 121–133)', () => {
       id: 'vi-chat-1',
       kind: 'VIRTUAL_INTERN',
       title: 'VI Chat',
+      company: { companyProfile: { companyName: 'Acme Corp' } },
     });
-    m.userFindFirst.mockResolvedValue({
-      id: USER_ID,
-      userType: 'JOB_SEEKER',
-      jobSeekerProfile: { profileType: 'VIRTUAL_INTERN' },
-    });
-    m.subFindUnique.mockResolvedValue({ id: 'sub-1' }); // subscribes to the company as an intern
     await expect(addVirtualInternToChat(USER_ID)).resolves.toEqual({ ok: true, data: undefined });
-    expect(m.chatPartCreate).toHaveBeenCalled();
+    expect(m.ensureThread).toHaveBeenCalledWith(expect.anything(), 'vi-chat-1', USER_ID);
   });
 
   // 131 Phase 6: Premium & Future Features JOB_UC_14.0 Take Action on Jobseeker Profile (Premium Outreach)
@@ -284,10 +284,13 @@ describe('Phase 6: Premium & Future Features (Tests 121–133)', () => {
 
   // 132 Phase 6: Premium & Future Features JOB_UC_14.0 Take Action on Jobseeker Profile (Premium Outreach)
   it('132. Attempting to add a Jobseeker who is already a member of the selected chat area is blocked/ignored as a duplicate', async () => {
-    m.chatPartFindUnique.mockResolvedValue({ chatAreaId: CHAT_AREA_ID, userId: USER_ID });
-    const result = await addChatParticipant(CHAT_AREA_ID, USER_ID);
-    expect(result).toEqual({ ok: true, data: undefined });
-    expect(m.chatPartCreate).not.toHaveBeenCalled();
+    m.ensureThread.mockResolvedValue({
+      ok: true,
+      created: false,
+      thread: { id: THREAD_ID, chatAreaId: CHAT_AREA_ID },
+    });
+    await expect(openChatThread(CHAT_AREA_ID, USER_ID)).rejects.toThrow(THREAD_ID);
+    expect(m.notifCreate).not.toHaveBeenCalled();
   });
 
   // 133 Phase 6: Premium & Future Features JOB_UC_14.0 Take Action on Jobseeker Profile (Premium Outreach)

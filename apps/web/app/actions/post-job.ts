@@ -136,8 +136,8 @@ export async function postJob(input: z.infer<typeof Input>): Promise<ActionResul
             : null,
           status: parsed.publish ? 'PUBLISHED' : 'DRAFT',
           publishedAt: parsed.publish ? new Date() : null,
-          // JOB_UC_11.0: optional job-specific chat area at creation; the
-          // company joins immediately, applicants on shortlist.
+          // JOB_UC_11.0: optional job-specific chat area at creation; each
+          // applicant gets a private thread in it on shortlist.
           ...(parsed.createChatArea
             ? {
                 chatArea: {
@@ -145,7 +145,6 @@ export async function postJob(input: z.infer<typeof Input>): Promise<ActionResul
                     kind: 'JOB' as const,
                     companyId: user.id,
                     title: parsed.title,
-                    participants: { create: { userId: user.id } },
                   },
                 },
               }
@@ -359,7 +358,6 @@ export async function updateJob(
                     kind: 'JOB' as const,
                     companyId: user.id,
                     title: parsed.title,
-                    participants: { create: { userId: user.id } },
                   },
                 },
               }

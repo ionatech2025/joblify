@@ -23,11 +23,11 @@ import type { ChatMessagesResponse } from '@/app/api/v1/chats/[id]/messages/rout
  */
 export const CHAT_POLL_MS = 10_000;
 
-export function useChatMessages(chatAreaId: string, initialData: ChatMessagesResponse) {
+export function useChatMessages(threadId: string, initialData: ChatMessagesResponse) {
   return useQuery({
-    queryKey: queryKeys.chatMessages(chatAreaId),
+    queryKey: queryKeys.chatMessages(threadId),
     queryFn: async (): Promise<ChatMessagesResponse> => {
-      const res = await fetch(`/api/v1/chats/${chatAreaId}/messages`);
+      const res = await fetch(`/api/v1/chats/${threadId}/messages`);
       if (!res.ok)
         throw Object.assign(new Error('chat messages fetch failed'), { status: res.status });
       return res.json();
@@ -70,9 +70,9 @@ export function chatPollDelay(
  * without an explicit invalidate your own message would sit invisible for up to
  * CHAT_POLL_MS, which is worse than the behaviour polling was added to improve.
  */
-export function useRefreshChatMessages(chatAreaId: string): () => void {
+export function useRefreshChatMessages(threadId: string): () => void {
   const queryClient = useQueryClient();
   return () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.chatMessages(chatAreaId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.chatMessages(threadId) });
   };
 }

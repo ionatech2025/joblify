@@ -11,6 +11,7 @@ export type ChatThreadMessage = {
   senderId: string;
   senderName: string;
   employerName: string | null;
+  broadcast: boolean;
   kind: ChatMessageKind;
   body: string;
   attachmentUrl: string | null;
@@ -64,6 +65,11 @@ export function ChatThread({
                       {badge && (
                         <Badge tone={badge.tone} className="ml-2">
                           {badge.label}
+                        </Badge>
+                      )}
+                      {m.broadcast && (
+                        <Badge tone="neutral" className="ml-2">
+                          Sent to everyone
                         </Badge>
                       )}
                     </p>

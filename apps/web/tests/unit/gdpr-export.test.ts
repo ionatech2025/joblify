@@ -13,7 +13,7 @@ vi.mock('@/lib/db', () => ({
   db: {
     user: { findUnique: m.userFindUnique },
     auditEvent: { findMany: m.auditFindMany, create: m.auditCreate },
-    chatMessage: { findMany: m.chatFindMany },
+    chatThreadMessage: { findMany: m.chatFindMany },
     jobView: { findMany: m.viewFindMany },
   },
 }));
@@ -47,10 +47,10 @@ beforeEach(() => {
     savedJobs: [{ id: 'sj1' }],
     savedSearches: [{ id: 'ss1', query: 'q=rust' }],
     subscriptions: [],
-    chatMemberships: [],
+    chatThreads: [],
   });
   m.auditFindMany.mockResolvedValue([{ id: 'ae1', action: 'USER_SIGNED_IN' }]);
-  m.chatFindMany.mockResolvedValue([{ id: 'cm1', body: 'hello', chatAreaId: 'ca1' }]);
+  m.chatFindMany.mockResolvedValue([{ id: 'cm1', body: 'hello', threadId: 't1' }]);
   m.viewFindMany.mockResolvedValue([{ id: 'v1', jobPostId: 'j1' }]);
   m.auditCreate.mockResolvedValue({});
 });

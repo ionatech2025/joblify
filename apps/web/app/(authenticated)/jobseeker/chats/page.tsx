@@ -17,34 +17,39 @@ type ChatRow = {
   companyName: string;
   roleTitle: string | null;
   messages: number;
+  left: boolean;
 };
 
-// Chat areas the seeker belongs to — companies add you when you're
-// shortlisted for a job or invited as a virtual intern.
+// The seeker's private threads, one per company chat they are in: a company
+// opens one when it shortlists you for a job or messages you as a virtual intern.
 export default async function JobseekerChatsPage() {
   const user = await requireRole('JOB_SEEKER');
 
-  const memberships = await db.chatParticipant.findMany({
-    where: { userId: user.id },
+  const threads = await db.chatThread.findMany({
+    where: { candidateId: user.id },
     take: 100,
-    include: {
+    orderBy: [{ lastMessageAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
+    select: {
+      id: true,
+      candidateLeftAt: true,
+      _count: { select: { messages: true } },
       chatArea: {
-        include: {
+        select: {
+          title: true,
           company: { select: { companyProfile: { select: { companyName: true } } } },
           jobPost: { select: { title: true } },
-          _count: { select: { messages: true } },
         },
       },
     },
-    orderBy: { chatArea: { updatedAt: 'desc' } },
   });
 
-  const rows: ChatRow[] = memberships.map(({ chatArea: a }) => ({
-    id: a.id,
-    title: a.title,
-    companyName: a.company.companyProfile?.companyName ?? 'Company',
-    roleTitle: a.jobPost?.title ?? null,
-    messages: a._count.messages,
+  const rows: ChatRow[] = threads.map((t) => ({
+    id: t.id,
+    title: t.chatArea.title,
+    companyName: t.chatArea.company.companyProfile?.companyName ?? 'Company',
+    roleTitle: t.chatArea.jobPost?.title ?? null,
+    messages: t._count.messages,
+    left: t.candidateLeftAt !== null,
   }));
 
   const columns: ListColumn<ChatRow>[] = [
@@ -59,6 +64,11 @@ export default async function JobseekerChatsPage() {
           >
             {a.title}
           </Link>
+          {a.left && (
+            <Badge tone="neutral" className="ml-2">
+              Left
+            </Badge>
+          )}
           <span className="text-fg-muted block text-[12px] sm:hidden">
             {a.companyName} · {a.roleTitle ?? 'Virtual interns'}
           </span>
@@ -111,8 +121,8 @@ export default async function JobseekerChatsPage() {
       <ControlPanel breadcrumb={<Breadcrumb items={[{ label: 'Chats' }]} />} />
       <ConsoleWidth className="max-w-5xl py-3">
         <p className="text-fg-muted mb-2 text-[13px]">
-          Companies add you here when you&apos;re shortlisted for a job or invited as a virtual
-          intern.
+          Each company you talk to gets one private chat here, opened when they shortlist you for a
+          job or message you as a virtual intern. Other candidates never see it.
         </p>
         {rows.length === 0 ? (
           <EmptyState

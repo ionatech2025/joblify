@@ -148,8 +148,9 @@ enum NotificationKind {
   CHAT_AREA_ADDED
   NEW_SUBSCRIBER
   INVITATION_RESPONDED
-  // The company posted in a chat area. At most one unread row per person per
-  // area (raw-SQL partial unique index notifications_unread_chat_message_unique).
+  // The other party wrote in a private chat thread. At most one unread row per
+  // person per thread (raw-SQL partial unique index
+  // notifications_unread_chat_thread_unique).
   CHAT_MESSAGE
 }
 
@@ -276,13 +277,11 @@ model User {
   savedSearches   SavedSearch[]
   jobReportsFiled JobReport[]    @relation("JobReportsFiled")
 
-  subscribers      CompanySubscription[] @relation("SubscribersOfCompany")
-  subscriptions    CompanySubscription[] @relation("SubscriptionsByJobSeeker")
-  chatAreasOwned   ChatArea[]            @relation("ChatAreasOwned")
-  chatMemberships  ChatParticipant[]
-  chatMessagesSent ChatMessage[]
-  chatThreads      ChatThread[]          @relation("ChatThreadCandidate")
-  chatThreadSends  ChatThreadMessage[]   @relation("ChatThreadSender")
+  subscribers     CompanySubscription[] @relation("SubscribersOfCompany")
+  subscriptions   CompanySubscription[] @relation("SubscriptionsByJobSeeker")
+  chatAreasOwned  ChatArea[]            @relation("ChatAreasOwned")
+  chatThreads     ChatThread[]          @relation("ChatThreadCandidate")
+  chatThreadSends ChatThreadMessage[]   @relation("ChatThreadSender")
 
   @@index([userType, deletedAt])
   @@index([deletedAt])
@@ -654,9 +653,11 @@ model CompanySubscription {
   @@map("company_subscriptions")
 }
 
-// A company-owned message space. kind=JOB areas hang off one job post (unique
-// jobPostId); each company also gets at most one kind=VIRTUAL_INTERN area,
-// enforced by a partial unique index in SQL (Prisma can't express the WHERE).
+// A company's chat channel: one per job (kind=JOB, unique jobPostId) and at
+// most one kind=VIRTUAL_INTERN per company, enforced by a partial unique index
+// in SQL (Prisma can't express the WHERE). Conversations are its ChatThreads.
+// The room-era tables chat_participants and chat_messages still exist until the
+// contract deploy drops them; no code reads them.
 model ChatArea {
   id        String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   kind      ChatAreaKind
@@ -667,9 +668,7 @@ model ChatArea {
   company User     @relation("ChatAreasOwned", fields: [companyId], references: [id], onDelete: Cascade)
   jobPost JobPost? @relation(fields: [jobPostId], references: [id], onDelete: Cascade)
 
-  participants ChatParticipant[]
-  messages     ChatMessage[]
-  threads      ChatThread[]
+  threads ChatThread[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -678,39 +677,8 @@ model ChatArea {
   @@map("chat_areas")
 }
 
-model ChatParticipant {
-  chatAreaId String   @db.Uuid
-  userId     String   @db.Uuid
-  joinedAt   DateTime @default(now())
-
-  chatArea ChatArea @relation(fields: [chatAreaId], references: [id], onDelete: Cascade)
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@id([chatAreaId, userId])
-  @@index([userId])
-  @@map("chat_participants")
-}
-
-model ChatMessage {
-  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  chatAreaId    String          @db.Uuid
-  senderId      String          @db.Uuid
-  kind          ChatMessageKind @default(TEXT)
-  body          String
-  /// Blob URL for shared material (kind = MATERIAL).
-  attachmentUrl String?
-  createdAt     DateTime        @default(now())
-
-  chatArea ChatArea @relation(fields: [chatAreaId], references: [id], onDelete: Cascade)
-  sender   User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
-
-  @@index([chatAreaId, createdAt])
-  @@map("chat_messages")
-}
-
 /// One private conversation inside a chat area: the area's company and one
-/// candidate, nobody else. chat_threads_backfill() (SQL, see the chat_threads
-/// migration) copies the legacy shared rooms into these rows.
+/// candidate, nobody else. Read, gated and written only through lib/chat/thread.ts.
 model ChatThread {
   id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   chatAreaId        String    @db.Uuid
@@ -719,9 +687,6 @@ model ChatThread {
   candidateLeftAt   DateTime?
   lastMessageAt     DateTime?
   lastFromCandidate Boolean   @default(false)
-  /// Set only by chat_threads_backfill(), on every thread it makes. Only such a
-  /// thread can be marked as left by a later run.
-  backfilledAt      DateTime?
   createdAt         DateTime  @default(now())
 
   chatArea  ChatArea            @relation(fields: [chatAreaId], references: [id], onDelete: Cascade)

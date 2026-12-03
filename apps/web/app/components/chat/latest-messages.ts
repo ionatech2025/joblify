@@ -31,6 +31,8 @@ export type ChatMessageDTO = {
   senderName: string;
   /** The company's name on messages the area's company sent, otherwise null. */
   employerName: string | null;
+  /** One copy of a message the company sent to every open conversation. */
+  broadcast: boolean;
   kind: ChatMessageKind;
   body: string;
   attachmentUrl: string | null;
@@ -44,43 +46,45 @@ type RawMessage = {
   kind: ChatMessageKind;
   body: string;
   attachmentUrl: string | null;
+  broadcastId: string | null;
   createdAt: Date;
-  sender: { firstName: string | null; lastName: string | null; email: string };
+  sender: PersonName;
 };
 
+type PersonName = { firstName: string | null; lastName: string | null };
+
 /**
- * Newest-first rows in, chronological DTOs out, named for the viewer.
+ * What a candidate is called in chat. Never their e-mail, which is not even
+ * selected: an intern who only subscribed has not given it to the company.
+ */
+export function personName(u: PersonName): string {
+  return [u.firstName, u.lastName].filter(Boolean).join(' ') || 'Job seeker';
+}
+
+/**
+ * Newest-first rows in, chronological DTOs out.
  *
- * A job chat is one room shared by the company and every shortlisted
- * candidate, so who is reading decides what a sender is called, and the server
- * page and the poll must agree:
- * - The area's company: its sender's name (or the company name) and the
- *   employer marker, so no candidate can pass as the employer.
- * - Read by the company: a candidate's name, or their e-mail, which the
- *   company already holds from the application.
- * - Read by a candidate: every other candidate is "Candidate". Their job hunt
- *   is not the other applicants' business. Own messages render as "You".
+ * A thread has two senders, so both parties see the same names: the area's
+ * company under its sender's name (or the company name) with the employer
+ * marker, so a candidate's message can never pass as the employer's, and the
+ * candidate under personName(). The server page and the poll must agree.
  */
 export function toChatMessages(
   newestFirst: RawMessage[],
-  viewer: { userId: string; companyId: string; companyName: string },
+  area: { companyId: string; companyName: string },
 ): { messages: ChatMessageDTO[]; truncated: boolean } {
   const { messages, truncated } = toThreadDisplay(newestFirst);
-  const viewerIsCompany = viewer.userId === viewer.companyId;
   return {
     truncated,
     messages: messages.map((m) => {
       const name = [m.sender.firstName, m.sender.lastName].filter(Boolean).join(' ');
-      const fromCompany = m.senderId === viewer.companyId;
+      const fromCompany = m.senderId === area.companyId;
       return {
         id: m.id,
         senderId: m.senderId,
-        senderName: fromCompany
-          ? name || viewer.companyName
-          : viewerIsCompany
-            ? name || m.sender.email
-            : 'Candidate',
-        employerName: fromCompany ? viewer.companyName : null,
+        senderName: fromCompany ? name || area.companyName : personName(m.sender),
+        employerName: fromCompany ? area.companyName : null,
+        broadcast: m.broadcastId !== null,
         kind: m.kind,
         body: m.body,
         attachmentUrl: m.attachmentUrl,
