@@ -46,6 +46,8 @@ which deletes data and merges only on the owner's word.
 - Neutral: one stored copy of each broadcast per thread.
 - Neutral: whether a thread is open is worked out on each read and send from the application, the
   job, the company and the subscription. Nothing writes chat access when those change.
+- Bad: the switch cannot be rolled back. The earlier build reads the rooms by seats frozen at the
+  switch, so people rejected or departed since would be back in them. Fix forward.
 - Bad: between the switch and the contract deploy the Prisma schema does not name the room tables
   the database still holds, so a generated migration proposes dropping them.
 

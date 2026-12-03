@@ -350,10 +350,14 @@ Deploy 2 removed `ChatParticipant`, `ChatMessage` and `backfilledAt` from the Pr
 code can read them. The tables and the column stay until deploy 3, so a `prisma migrate dev` diff
 proposes dropping them: hand-remove those DROPs.
 
-Run `SELECT * FROM chat_threads_backfill();` once, as soon as a deploy is live, to copy what the old
-build wrote while the new one was building. Do not run it later than that before deploy 3. It
-decides who could read a room post from seats, and nothing keeps seats up to date after the switch,
-so a post a stale preview makes in an old room would reach a candidate rejected since.
+The old build keeps serving while deploy 2 builds, after its migration has run. A small migration in
+the next deploy runs `chat_threads_backfill()` once more to copy what that build wrote. Ship it
+straight after deploy 2, and do not run the function again before deploy 3: it decides who could
+read a room post from seats, and nothing keeps seats up to date after the switch, so a post a stale
+preview makes in an old room would reach a candidate rejected since.
+
+After deploy 2, roll forward only. The build before it reads the shared rooms by seats frozen at the
+switch, so a rollback would reopen a room to everyone rejected, withdrawn or departed since.
 
 This check only reads, and must return 0:
 
