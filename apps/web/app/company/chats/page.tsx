@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { requireRole } from '@/lib/auth';
+import { companyAreas } from '@/lib/chat/thread';
 import { db } from '@/lib/db';
 import { ArrowRight, MessagesSquare } from 'lucide-react';
 import { ConsoleWidth } from '@/app/components/console/shell';
@@ -12,15 +13,7 @@ import { ChatAreaButton } from './chat-area-button';
 
 export const metadata = { title: 'Chat areas' };
 
-type AreaRow = {
-  id: string;
-  title: string;
-  kind: 'JOB' | 'VIRTUAL_INTERN';
-  jobTitle: string | null;
-  conversations: number;
-  awaiting: number;
-  updatedAt: Date;
-};
+type AreaRow = Awaited<ReturnType<typeof companyAreas>>[number];
 
 // Company chat hub: one area per job (created on demand) plus the single
 // virtual-intern area (flowchart: "create job specific chat area" / "create
@@ -29,22 +22,8 @@ type AreaRow = {
 export default async function CompanyChatsPage() {
   const user = await requireRole('COMPANY');
 
-  const live = { candidate: { deletedAt: null } };
-  const [areas, awaiting, jobsWithoutArea] = await Promise.all([
-    db.chatArea.findMany({
-      where: { companyId: user.id },
-      orderBy: { updatedAt: 'desc' },
-      take: 100,
-      include: {
-        jobPost: { select: { title: true } },
-        _count: { select: { threads: { where: live } } },
-      },
-    }),
-    db.chatThread.groupBy({
-      by: ['chatAreaId'],
-      where: { ...live, chatArea: { companyId: user.id }, lastFromCandidate: true },
-      _count: { _all: true },
-    }),
+  const [rows, jobsWithoutArea] = await Promise.all([
+    companyAreas(user.id),
     db.jobPost.findMany({
       where: { companyId: user.id, deletedAt: null, chatArea: { is: null } },
       orderBy: { createdAt: 'desc' },
@@ -53,17 +32,7 @@ export default async function CompanyChatsPage() {
     }),
   ]);
 
-  const hasViArea = areas.some((a) => a.kind === 'VIRTUAL_INTERN');
-
-  const rows: AreaRow[] = areas.map((a) => ({
-    id: a.id,
-    title: a.title,
-    kind: a.kind,
-    jobTitle: a.jobPost?.title ?? null,
-    conversations: a._count.threads,
-    awaiting: awaiting.find((g) => g.chatAreaId === a.id)?._count._all ?? 0,
-    updatedAt: a.updatedAt,
-  }));
+  const hasViArea = rows.some((a) => a.kind === 'VIRTUAL_INTERN');
 
   const columns: ListColumn<AreaRow>[] = [
     {
@@ -102,22 +71,27 @@ export default async function CompanyChatsPage() {
       header: 'Conversations',
       align: 'end',
       hideBelow: 'sm',
-      cell: (a) => <span className="text-fg-muted tabular-nums">{a.conversations}</span>,
-      aggregate: (r) => r.reduce((n, x) => n + x.conversations, 0),
+      cell: (a) => (
+        <span className="text-fg-muted tabular-nums">{a.activity?.conversations ?? '—'}</span>
+      ),
+      aggregate: (r) => r.reduce((n, x) => n + (x.activity?.conversations ?? 0), 0),
     },
     {
       key: 'awaiting',
       header: 'Awaiting reply',
       align: 'end',
-      cell: (a) => <span className="text-fg-muted tabular-nums">{a.awaiting}</span>,
-      aggregate: (r) => r.reduce((n, x) => n + x.awaiting, 0),
+      cell: (a) => (
+        <span className="text-fg-muted tabular-nums">{a.activity?.awaiting ?? '—'}</span>
+      ),
+      aggregate: (r) => r.reduce((n, x) => n + (x.activity?.awaiting ?? 0), 0),
     },
     {
       key: 'activity',
       header: 'Last activity',
       align: 'end',
       hideBelow: 'md',
-      cell: (a) => <TimeStamp value={a.updatedAt} className="text-fg-muted" />,
+      cell: (a) =>
+        a.activity ? <TimeStamp value={a.activity.updatedAt} className="text-fg-muted" /> : '—',
     },
     {
       key: 'actions',

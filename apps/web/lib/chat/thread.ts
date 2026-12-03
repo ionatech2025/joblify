@@ -175,7 +175,10 @@ function isModerated(area: AreaRow): boolean {
 
 function factsOf(
   area: AreaRow,
-  thread: { candidateLeftAt: Date | null; candidate: CandidateRow },
+  thread: {
+    candidateLeftAt: Date | null;
+    candidate: Pick<CandidateRow, 'deletedAt' | 'applications' | 'subscriptions'>;
+  },
 ): ThreadFacts {
   return {
     partyDeleted: Boolean(thread.candidate.deletedAt || area.company.deletedAt),
@@ -321,6 +324,62 @@ export async function companyArea(
   return area ? { ...area, moderated: isModerated(area) } : null;
 }
 
+/**
+ * The chats list: each area with what its inbox would show. A moderated job's
+ * area has no counts and no activity (issue #138).
+ */
+export async function companyAreas(companyId: string) {
+  const live = { candidate: { deletedAt: null } };
+  const [areas, unanswered] = await Promise.all([
+    db.chatArea.findMany({
+      where: { companyId },
+      orderBy: { updatedAt: 'desc' },
+      take: 100,
+      select: { ...AREA_SELECT, updatedAt: true, _count: { select: { threads: { where: live } } } },
+    }),
+    db.chatThread.findMany({
+      where: { ...live, chatArea: { companyId }, lastFromCandidate: true },
+      select: {
+        chatAreaId: true,
+        candidateLeftAt: true,
+        candidate: {
+          select: {
+            deletedAt: true,
+            applications: {
+              where: { jobPost: { companyId } },
+              select: { status: true, jobPostId: true },
+            },
+            subscriptions: {
+              where: { companyId, profileType: 'VIRTUAL_INTERN' },
+              select: { id: true },
+            },
+          },
+        },
+      },
+    }),
+  ]);
+  return areas.map((area) => ({
+    id: area.id,
+    title: area.title,
+    kind: area.kind,
+    jobTitle: area.jobPost?.title ?? null,
+    activity: isModerated(area)
+      ? null
+      : {
+          conversations: area._count.threads,
+          awaiting: unanswered.filter((t) => {
+            if (t.chatAreaId !== area.id) return false;
+            const applications = t.candidate.applications.filter(
+              (a) => a.jobPostId === area.jobPost?.id,
+            );
+            const candidate = { ...t.candidate, applications };
+            return closedReason(factsOf(area, { ...t, candidate })) === null;
+          }).length,
+          updatedAt: area.updatedAt,
+        },
+  }));
+}
+
 export type InboxThread = {
   id: string;
   candidateId: string;
@@ -359,10 +418,18 @@ export async function areaThreads(
   }));
 }
 
+/** Why a company can start no thread in this area, or null. */
+export function startClosed(area: AreaRow): string | null {
+  if (area.kind !== 'JOB') return null;
+  if (isModerated(area)) return CLOSED_COPY.JOB_MODERATED.COMPANY;
+  return !area.jobPost || area.jobPost.deletedAt ? CLOSED_COPY.JOB_REMOVED.COMPANY : null;
+}
+
 /** Candidates the company could start a thread with in this area but has not. */
 export async function startableCandidates(
   area: AreaRow,
 ): Promise<Array<{ userId: string; name: string }>> {
+  if (startClosed(area)) return [];
   const live = { deletedAt: null, chatThreads: { none: { chatAreaId: area.id } } };
   const seekers =
     area.kind === 'JOB'
@@ -492,6 +559,11 @@ export async function ensureThread(
          AND status::text IN (${Prisma.join(CHAT_JOIN_STATUSES)})
          FOR UPDATE`;
     if (rows.length === 0) return { ok: false, error: NOT_SHORTLISTED };
+    // After the lock, which closeOpenApplications takes too: a removal has
+    // either committed and is read here, or waits for this thread.
+    const now = await companyArea(chatAreaId, area.companyId, tx);
+    const gone = now && startClosed(now);
+    if (gone) return { ok: false, error: gone };
   } else {
     if (seeker.jobSeekerProfile?.profileType !== 'VIRTUAL_INTERN') {
       return { ok: false, error: 'Only virtual-intern profiles can join a virtual-intern chat.' };

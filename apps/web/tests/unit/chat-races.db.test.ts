@@ -49,6 +49,7 @@ import {
   sendChatMessage,
 } from '@/app/actions/chat';
 import { updateApplicantStatus } from '@/app/actions/update-applicant-status';
+import { closeOpenApplications } from '@/lib/applications/close-open';
 import { CLOSED_COPY } from '@/lib/chat/thread';
 import { chatWorld } from './helpers/chat-world';
 import { messageForm } from './helpers/message-form';
@@ -128,6 +129,20 @@ async function internChat() {
 
 type Chat = Awaited<ReturnType<typeof chat>>;
 
+/** The writes archiveJob and resolveJobReport make, in their order. */
+async function removeJob(tx: Prisma.TransactionClient, jobId: string) {
+  await tx.jobPost.update({
+    where: { id: jobId },
+    data: { status: 'ARCHIVED', deletedAt: new Date() },
+  });
+  await closeOpenApplications(tx, jobId);
+}
+
+async function moderateJob(tx: Prisma.TransactionClient, jobId: string) {
+  await tx.jobReport.create({ data: { jobPostId: jobId, reason: 'SCAM', status: 'ACTIONED' } });
+  await removeJob(tx, jobId);
+}
+
 const CLOSERS: Array<{
   name: string;
   close: (tx: Prisma.TransactionClient, c: Chat) => Promise<unknown>;
@@ -163,31 +178,14 @@ const CLOSERS: Array<{
   {
     name: 'the removal of the job',
     close: async (tx, c) => {
-      await tx.jobPost.update({
-        where: { id: c.jobId },
-        data: { status: 'ARCHIVED', deletedAt: new Date() },
-      });
-      await tx.jobApplication.updateMany({
-        where: { jobPostId: c.jobId },
-        data: { status: 'REJECTED' },
-      });
+      await removeJob(tx, c.jobId);
     },
     reason: 'JOB_REMOVED',
   },
   {
     name: 'an upheld report',
     close: async (tx, c) => {
-      await tx.jobReport.create({
-        data: { jobPostId: c.jobId, reason: 'SCAM', status: 'ACTIONED' },
-      });
-      await tx.jobPost.update({
-        where: { id: c.jobId },
-        data: { status: 'ARCHIVED', deletedAt: new Date() },
-      });
-      await tx.jobApplication.updateMany({
-        where: { jobPostId: c.jobId },
-        data: { status: 'REJECTED' },
-      });
+      await moderateJob(tx, c.jobId);
     },
     reason: 'JOB_MODERATED',
   },
@@ -322,6 +320,61 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat sends racing a close (real
     expect(finished).toBe(false);
     expect(await landed(c.threadId)).toBe(0);
   });
+
+  // Removing the job leaves a hired candidate's application as it is, so only
+  // the lock on it makes these wait.
+  for (const [name, close, reason] of [
+    ['the removal of the job', removeJob, 'JOB_REMOVED'],
+    ['an upheld report', moderateJob, 'JOB_MODERATED'],
+  ] as const) {
+    it(`${name} first: a message to a hired candidate waits, then is refused`, async () => {
+      const c = await chat();
+      await db.jobApplication.update({ where: { id: c.applicationId }, data: { status: 'HIRED' } });
+      const commit = await hold((tx) => close(tx, c.jobId));
+      const sent = say(c.company, c.threadId);
+      const finished = await settles(sent);
+      await commit();
+      expect(await sent).toEqual({ ok: false, error: CLOSED_COPY[reason].COMPANY });
+      expect(finished).toBe(false);
+      expect(await landed(c.threadId)).toBe(0);
+    });
+
+    it(`${name} first: starting a chat with a hired candidate waits, then is refused`, async () => {
+      const c = await chat();
+      const hired: Person = await world.seeker(`Racer${++seq}`);
+      await world.apply(c.jobId, hired.id, 'HIRED');
+      const commit = await hold((tx) => close(tx, c.jobId));
+      as(c.company);
+      const started = openChatThread(c.areaId, hired.id);
+      const finished = await settles(started);
+      await commit();
+      expect(await started).toEqual({ ok: false, error: CLOSED_COPY[reason].COMPANY });
+      expect(finished).toBe(false);
+      expect(await db.chatThread.count({ where: { candidateId: hired.id } })).toBe(0);
+      expect(await db.notification.count({ where: { userId: hired.id } })).toBe(0);
+    });
+  }
+
+  it('closes a job’s applications in the order a message to everyone locks them', async () => {
+    const a = await chat();
+    const b = await thread(a.company, a.areaId, a.jobId);
+    // The row written last gets the lowest id, so a scan meets it after the other.
+    const low = `00000000${b.applicationId.slice(8)}`;
+    await db.jobApplication.update({ where: { id: b.applicationId }, data: { id: low } });
+    let closing!: Promise<unknown>;
+    await db.$transaction(
+      async (tx) => {
+        const share = (id: string) =>
+          tx.$queryRaw`SELECT id FROM job_applications WHERE id = ${id}::uuid FOR SHARE`;
+        await share(low);
+        closing = other.$transaction((o) => closeOpenApplications(o, a.jobId), { timeout: 20_000 });
+        expect(await settles(closing)).toBe(false);
+        await share(a.applicationId);
+      },
+      { timeout: 20_000 },
+    );
+    expect(await closing).toHaveLength(2);
+  }, 30_000);
 
   it('takes 20 sends at once in one thread, from both sides, with none lost', async () => {
     const c = await chat();

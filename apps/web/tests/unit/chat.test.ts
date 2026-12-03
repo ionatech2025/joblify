@@ -189,7 +189,7 @@ describe('openVirtualInternChatArea', () => {
 
 describe('openChatThread', () => {
   beforeEach(() => {
-    m.areaFindFirst.mockResolvedValue(AREA);
+    m.companyArea.mockResolvedValue(AREA);
     m.ensureThread.mockResolvedValue(started(true));
   });
 
@@ -225,7 +225,7 @@ describe('openChatThread', () => {
     m.requireRole.mockRejectedValue(new m.AuthError('FORBIDDEN'));
     await expect(openChatThread('area1', 'seeker1')).rejects.toThrow('FORBIDDEN');
     m.requireRole.mockResolvedValue({ id: 'company1', plan: 'PRO' });
-    m.areaFindFirst.mockResolvedValue(null);
+    m.companyArea.mockResolvedValue(null);
     await expect(openChatThread('area1', 'seeker1')).rejects.toThrow('FORBIDDEN');
     expect(m.ensureThread).not.toHaveBeenCalled();
   });
@@ -238,6 +238,21 @@ describe('openChatThread', () => {
     });
     expect(m.ensureThread).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['JOB_REMOVED', { deletedAt: new Date(), reports: [] }],
+    ['JOB_MODERATED', { deletedAt: new Date(), reports: [{ id: 'r1' }] }],
+  ] as const)(
+    'refuses on a closed job (%s) before looking at the candidate',
+    async (reason, job) => {
+      m.companyArea.mockResolvedValue({ ...AREA, jobPost: { id: 'job1', ...job } });
+      expect(await openChatThread('area1', 'seeker1')).toEqual({
+        ok: false,
+        error: CLOSED_COPY[reason].COMPANY,
+      });
+      expect(m.ensureThread).not.toHaveBeenCalled();
+    },
+  );
 
   it('returns the reason when the candidate cannot be messaged', async () => {
     m.ensureThread.mockResolvedValue({ ok: false, error: 'Not shortlisted.' });
@@ -256,7 +271,8 @@ describe('addVirtualInternToChat', () => {
     expect(m.areaCreate).not.toHaveBeenCalled();
 
     m.requireRole.mockResolvedValue({ id: 'company1', plan: 'PRO' });
-    m.areaFindFirst.mockResolvedValue({ ...AREA, kind: 'VIRTUAL_INTERN' });
+    m.areaFindFirst.mockResolvedValue({ id: 'area1' });
+    m.companyArea.mockResolvedValue({ ...AREA, kind: 'VIRTUAL_INTERN' });
     m.ensureThread.mockResolvedValue({ ok: false, error: 'Job seeker not found.' });
     expect(await addVirtualInternToChat('seeker1')).toEqual({
       ok: false,
@@ -336,14 +352,14 @@ describe('sendChatMessage', () => {
     );
   });
 
-  it('writes a candidate’s message and tells the company who replied', async () => {
+  it('writes a candidate’s message and tells the company, without storing who', async () => {
     m.requireUser.mockResolvedValue({ id: 'seeker1' });
     m.findThread.mockResolvedValue(thread('CANDIDATE'));
     expect(await send('My portfolio', 'MATERIAL', 'https://x.test/me')).toEqual({ ok: true });
     expect(m.notifyChatMessage).toHaveBeenCalledWith(
       [{ userId: 'company1', threadId: 'thread1' }],
       'area1',
-      expect.stringContaining('Ada'),
+      'A candidate replied in “Engineer”.',
     );
   });
 

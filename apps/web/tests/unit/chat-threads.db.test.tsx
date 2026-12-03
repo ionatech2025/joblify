@@ -60,6 +60,7 @@ import {
   reopenChat,
   sendChatMessage,
 } from '@/app/actions/chat';
+import { closeOpenApplications } from '@/lib/applications/close-open';
 import { updateApplicantStatus } from '@/app/actions/update-applicant-status';
 import { viewThread, type ClosedReason } from '@/lib/chat/thread';
 import { buildGdprExport } from '@/workflows/gdpr-export.workflow';
@@ -68,6 +69,8 @@ import SeekerThreadPage from '@/app/(authenticated)/jobseeker/chats/[id]/page';
 import CompanyAreaLayout from '@/app/company/chats/[id]/layout';
 import CompanyEveryonePage from '@/app/company/chats/[id]/page';
 import CompanyThreadPage from '@/app/company/chats/[id]/[threadId]/page';
+import CompanyChatsPage from '@/app/company/chats/page';
+import { loadNotifications } from '@/lib/notifications/load';
 import { chatWorld } from './helpers/chat-world';
 import { messageForm } from './helpers/message-form';
 
@@ -147,13 +150,13 @@ const closed = async (threadId: string, reader: string): Promise<ClosedReason | 
 };
 
 const removeJob = (jobId: string) =>
-  db.$transaction([
-    db.jobPost.update({
+  db.$transaction(async (tx) => {
+    await tx.jobPost.update({
       where: { id: jobId },
       data: { status: 'ARCHIVED', deletedAt: new Date() },
-    }),
-    db.jobApplication.updateMany({ where: { jobPostId: jobId }, data: { status: 'REJECTED' } }),
-  ]);
+    });
+    await closeOpenApplications(tx, jobId);
+  });
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)('chat threads (real SQL)', () => {
   beforeAll(async () => {
@@ -246,6 +249,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat threads (real SQL)', () =>
 
   it('keeps a moderated job’s warning for the candidate and nothing for the company (issue #138)', async () => {
     const a = await chatting();
+    expect(await say(a.seeker, a.threadId, 'thank you')).toEqual({ ok: true });
     as(acme);
     await sendChatMessage({ everyoneIn: a.areaId }, null, messageForm(`posted ${a.threadId}`));
     await removeJob(a.jobId);
@@ -269,6 +273,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat threads (real SQL)', () =>
       await sendChatMessage({ everyoneIn: a.areaId }, null, messageForm('still here')),
     ).toMatchObject({ ok: false });
 
+    // Already stored before the report was upheld, and kept for the company's inbox and export.
+    const stored = JSON.stringify([
+      await loadNotifications(acme.id),
+      (await buildGdprExport({ userId: acme.id })).json,
+    ]);
+    expect(stored).toContain(`A candidate replied in “${a.title}”.`);
+    expect(stored).not.toContain(a.seeker.name);
+
     expect(await poll(a.seeker, a.threadId)).toBe(200);
     const page = await seekerPage(a.seeker, a.threadId);
     expect(page).toContain('This job was removed after a safety review.');
@@ -276,6 +288,76 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat threads (real SQL)', () =>
     expect(page).toContain(`welcome ${a.threadId}`);
     expect(page.indexOf('safety review')).toBeLessThan(page.indexOf(`welcome ${a.threadId}`));
     expect(await say(a.seeker, a.threadId)).toMatchObject({ ok: false });
+  });
+
+  it('starts no chat on a job that was removed, and answers the same for every candidate', async () => {
+    for (const moderated of [true, false]) {
+      const a = await chatting();
+      const hired: Person = await world.seeker(`Cand${++seq}`);
+      await world.apply(a.jobId, hired.id, 'HIRED');
+      const unknown: Person = await world.seeker(`Cand${++seq}`);
+      await removeJob(a.jobId);
+      if (moderated) {
+        await db.jobReport.create({
+          data: { jobPostId: a.jobId, reason: 'SCAM', status: 'ACTIONED' },
+        });
+      }
+      as(acme);
+      const params = Promise.resolve({ id: a.areaId });
+      const inbox = await html(() => CompanyAreaLayout({ params, children: null }));
+      expect(inbox).not.toContain(hired.name);
+      const refusals = [];
+      for (const p of moderated ? [hired, unknown, a.seeker] : [hired, unknown]) {
+        refusals.push(await openChatThread(a.areaId, p.id));
+      }
+      expect(new Set(refusals.map((r) => JSON.stringify(r))).size).toBe(1);
+      expect(refusals[0]).toMatchObject({ ok: false });
+      expect(await db.chatThread.count({ where: { chatAreaId: a.areaId } })).toBe(1);
+      expect(await db.notification.count({ where: { userId: hired.id } })).toBe(0);
+    }
+  });
+
+  it('counts on the chats list what the inbox shows, and nothing for a moderated job', async () => {
+    const co: Person = await world.company('Counted');
+    const job = await world.job(co.id, 'Counted role');
+    const second = await world.job(co.id, 'Second role');
+    const start = async (at: { jobId: string; areaId: string }, seeker: Person, writes = true) => {
+      const applicationId = await world.apply(at.jobId, seeker.id, 'SHORTLISTED');
+      as(co);
+      await openChatThread(at.areaId, seeker.id).catch(() => {});
+      const t = await db.chatThread.findFirstOrThrow({
+        where: { candidateId: seeker.id, chatAreaId: at.areaId },
+      });
+      if (writes) expect(await say(seeker, t.id)).toEqual({ ok: true });
+      return applicationId;
+    };
+    const both: Person = await world.seeker(`Both${++seq}`);
+    await start(job, both);
+    const other = await start(second, both);
+    const rejected = await start(job, await world.seeker(`Closed${++seq}`));
+    await start(job, await world.seeker(`Quiet${++seq}`), false);
+    await db.jobApplication.update({ where: { id: rejected }, data: { status: 'REJECTED' } });
+
+    /** A role's conversations, awaiting reply and last activity. */
+    const row = async (title: string) => {
+      as(co);
+      const page = await html(() => CompanyChatsPage() as Promise<ReactNode>);
+      const tr = page.split('<tr').find((r) => r.includes(title))!;
+      const cells = [...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)];
+      return cells.slice(2, 5).map((c) => c[1]!.replace(/<[^>]*>/g, '').trim());
+    };
+    // The closed conversation waits for nothing, and each role counts its own.
+    expect((await row('Counted role')).slice(0, 2)).toEqual(['3', '1']);
+    expect((await row('Second role')).slice(0, 2)).toEqual(['1', '1']);
+    await db.jobApplication.update({ where: { id: other }, data: { status: 'REJECTED' } });
+    expect((await row('Counted role')).slice(0, 2)).toEqual(['3', '1']);
+    expect((await row('Second role')).slice(0, 2)).toEqual(['1', '0']);
+
+    await removeJob(job.jobId);
+    await db.jobReport.create({
+      data: { jobPostId: job.jobId, reason: 'SCAM', status: 'ACTIONED' },
+    });
+    expect(await row('Counted role')).toEqual(['—', '—', '—']);
   });
 
   it('does not call it a safety review when the company removed its own job', async () => {

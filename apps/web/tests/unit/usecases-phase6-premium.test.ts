@@ -112,6 +112,7 @@ vi.mock('next/headers', () => ({ headers: async () => new Map() }));
 vi.mock('@/lib/observability/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 
 const CHAT_AREA_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const VI_AREA_ID = 'c0000000-0000-4000-8000-000000000002';
 const THREAD_ID = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
 const USER_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const JOB_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
@@ -127,6 +128,7 @@ describe('Phase 6: Premium & Future Features (Tests 121–133)', () => {
       kind: 'JOB',
       title: 'Rust Role',
       jobPostId: JOB_ID,
+      jobPost: { id: JOB_ID, deletedAt: null, reports: [] },
       company: { companyProfile: { companyName: 'Acme Corp' } },
     });
     m.chatAreaFindUnique.mockResolvedValue({ id: CHAT_AREA_ID, kind: 'JOB', title: 'Rust Role' });
@@ -260,13 +262,13 @@ describe('Phase 6: Premium & Future Features (Tests 121–133)', () => {
   // 130 Phase 6: Premium & Future Features JOB_UC_14.0 Take Action on Jobseeker Profile (Premium Outreach)
   it('130. A company adds a Jobseeker to its VI chat area from the profile view and the Jobseeker is enrolled successfully', async () => {
     m.chatAreaFindFirst.mockResolvedValue({
-      id: 'vi-chat-1',
+      id: VI_AREA_ID,
       kind: 'VIRTUAL_INTERN',
       title: 'VI Chat',
       company: { companyProfile: { companyName: 'Acme Corp' } },
     });
     await expect(addVirtualInternToChat(USER_ID)).resolves.toEqual({ ok: true, data: undefined });
-    expect(m.ensureThread).toHaveBeenCalledWith(expect.anything(), 'vi-chat-1', USER_ID);
+    expect(m.ensureThread).toHaveBeenCalledWith(expect.anything(), VI_AREA_ID, USER_ID);
   });
 
   // 131 Phase 6: Premium & Future Features JOB_UC_14.0 Take Action on Jobseeker Profile (Premium Outreach)

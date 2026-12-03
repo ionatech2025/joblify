@@ -26,11 +26,11 @@ import {
   findThread,
   lockForSend,
   notifyChatMessage,
+  startClosed,
   type ClosedReason,
   type InboxThread,
   type ParsedMessage,
 } from '@/lib/chat/thread';
-import { personName } from '@/app/components/chat/latest-messages';
 
 async function auditCtx(actorId: string) {
   const h = await headers();
@@ -139,15 +139,12 @@ async function startThread(
   chatAreaId: string,
   candidateId: string,
 ): Promise<ActionResult<{ threadId: string }>> {
-  const area = await db.chatArea.findFirst({
-    where: { id: chatAreaId, companyId: companyUserId },
-    select: {
-      id: true,
-      title: true,
-      company: { select: { companyProfile: { select: { companyName: true } } } },
-    },
-  });
+  const area = await companyArea(chatAreaId, companyUserId);
   if (!area) throw new AuthError('FORBIDDEN');
+  // Before anything about the candidate: after an upheld report, a refusal that
+  // differed by candidate would tell the company who is still in the process.
+  const gone = startClosed(area);
+  if (gone) return fail(gone);
 
   const ctx = await auditCtx(companyUserId);
   try {
@@ -156,12 +153,7 @@ async function startThread(
       const r = await ensureThread(tx, area.id, candidateId);
       if (r.ok && r.created) {
         await tx.notification.create({
-          data: chatOpenedNotice(
-            candidateId,
-            r.thread,
-            area.company.companyProfile?.companyName ?? 'An employer',
-            area.title,
-          ),
+          data: chatOpenedNotice(candidateId, r.thread, companyNameOf(area), area.title),
         });
         await recordAudit(tx, ctx, {
           action: 'CHAT_PARTICIPANT_ADDED',
@@ -320,7 +312,9 @@ async function sendToThread(
   const [recipientId, message] =
     t.party === 'COMPANY'
       ? [t.candidateId, `${companyNameOf(area)} sent you a message about “${area.title}”.`]
-      : [area.companyId, `${personName(t.candidate)} replied in “${area.title}”.`];
+      : // Stored, so it outlives what the company may see of the candidate: an
+        // upheld report, or an account deleted. The link opens who it is.
+        [area.companyId, `A candidate replied in “${area.title}”.`];
   try {
     const notified = await notifyChatMessage(
       [{ userId: recipientId, threadId: t.id }],
