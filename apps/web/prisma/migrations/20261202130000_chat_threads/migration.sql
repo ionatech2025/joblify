@@ -182,6 +182,8 @@ BEGIN
   -- 6. A chat notification about an area where its reader has no thread (a
   --    candidate who lost their seat without posting) would open a 404, in
   --    the rooms today as in the threads: drop the link, keep the message.
+  --    A seated reader without a thread was seated since step 1 looked; the
+  --    next run gives them one.
   UPDATE notifications n
      SET payload = n.payload - 'chatAreaId'
    WHERE n.kind IN ('CHAT_MESSAGE', 'CHAT_AREA_ADDED')
@@ -189,7 +191,10 @@ BEGIN
      AND jsonb_typeof(n.payload -> 'chatAreaId') = 'string'
      AND NOT EXISTS (SELECT 1 FROM chat_threads t
                       WHERE t."chatAreaId"::text = n.payload ->> 'chatAreaId'
-                        AND t."candidateId" = n."userId");
+                        AND t."candidateId" = n."userId")
+     AND NOT EXISTS (SELECT 1 FROM chat_participants p
+                      WHERE p."chatAreaId"::text = n.payload ->> 'chatAreaId'
+                        AND p."userId" = n."userId");
 
   SELECT count(*)::integer INTO unplaced
     FROM chat_messages m

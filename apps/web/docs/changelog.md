@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-02 — Private chat threads, deploy 1: the tables
+## 2026-12-03 — Private chat threads, deploy 1: the tables
 
 - **New tables, nothing reads them yet:** `chat_threads` (one conversation between a chat area's
   company and one candidate) and `chat_thread_messages`, with a partial unique index that keeps one

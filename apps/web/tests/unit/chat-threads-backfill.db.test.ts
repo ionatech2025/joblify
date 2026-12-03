@@ -230,6 +230,43 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
     expect(await payload(L.annMalformed)).toEqual({ chatAreaId: { id: L.roomR } });
   });
 
+  it('keeps the link of a candidate shortlisted while the backfill runs', async () => {
+    const newcomer = '00000000-0000-4000-8000-00000000c0de';
+    const added = '00000000-0000-4000-8000-00000000c0df';
+    const rollback = new Error('rollback');
+    let link: unknown;
+    await db
+      .$transaction(async (tx) => {
+        await tx.$executeRaw`
+          INSERT INTO users (id, "clerkUserId", email, "userType", "updatedAt")
+          VALUES (${newcomer}::uuid, 'legacy_newcomer', 'newcomer@legacy.test', 'JOB_SEEKER', now())`;
+        // Each step of the function reads fresh data, so a shortlisting can
+        // commit after step 1 has made the threads. The trigger stands in for it.
+        await tx.$executeRawUnsafe(`
+          CREATE FUNCTION shortlist_midway() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN
+            INSERT INTO chat_participants ("chatAreaId", "userId")
+            VALUES ('${L.roomR}', '${newcomer}') ON CONFLICT DO NOTHING;
+            INSERT INTO notifications (id, "userId", kind, payload)
+            VALUES ('${added}', '${newcomer}', 'CHAT_AREA_ADDED', '{"chatAreaId":"${L.roomR}"}')
+            ON CONFLICT DO NOTHING;
+            RETURN NULL;
+          END $$`);
+        await tx.$executeRawUnsafe(`
+          CREATE TRIGGER shortlist_midway AFTER INSERT ON chat_thread_messages
+          FOR EACH STATEMENT EXECUTE FUNCTION shortlist_midway()`);
+        await tx.$queryRaw`SELECT * FROM chat_threads_backfill()`;
+        const [row] = await tx.$queryRaw<{ payload: unknown }[]>`
+          SELECT payload FROM notifications WHERE id = ${added}::uuid`;
+        link = row!.payload;
+        throw rollback;
+      })
+      .catch((err: unknown) => {
+        if (err !== rollback) throw err;
+      });
+    expect(link).toEqual({ chatAreaId: L.roomR });
+  });
+
   it('a rerun changes no thread, message or notification', async () => {
     const snapshot = async () => ({
       threads: await threads(),
