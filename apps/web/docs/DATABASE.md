@@ -157,7 +157,9 @@ Drop these into a Prisma migration (`prisma/migrations/<ts>_search_indexes/migra
 Partial unique indexes are raw SQL too, because the Prisma schema cannot express them. One of them,
 `notifications_unread_chat_message_unique` on `notifications ("userId", payload->>'chatAreaId') WHERE
 kind = 'CHAT_MESSAGE' AND "readAt" IS NULL`, keeps one unread chat-message notification per person
-per chat area; `sendChatMessage` writes against it with `INSERT ... ON CONFLICT`.
+per chat area; `sendChatMessage` writes against it with `INSERT ... ON CONFLICT`. Its thread-era
+twin, `notifications_unread_chat_thread_unique` on `payload->>'chatThreadId'`, does the same per
+private thread (see Private chat threads below).
 
 ## Raw SQL escape hatches
 
@@ -279,10 +281,10 @@ All expand-only (nullable or defaulted) so the previous build keeps working whil
 
 Migration `20261114120000_company_verification_review`. Expand-only: both columns are nullable.
 
-| Column                             | Why                                                                                                                                                                                                                                                                                                                                                              |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Column                             | Why                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `company_profiles.rejectionReason` | The reason an admin must give to reject a company (`verifyCompany`) or revoke a verified one (`revokeCompanyVerification`, `resolveJobReport`). Shown to the company on `/employer-setup` while rejected, and sent by email. Kept when the company resubmits (`updateCompanyProfile` on a `REJECTED` profile sets `PENDING`) so the admin queue can show "Previously rejected"; replaced by the next rejection and cleared on verification. |
-| `company_profiles.reviewedAt`      | When an admin last decided. Kept through a resubmission.                                                                                                                                                                                                                                                                                                         |
+| `company_profiles.reviewedAt`      | When an admin last decided. Kept through a resubmission.                                                                                                                                                                                                                                                                                                                                                                                    |
 
 `verifyCompany` writes only `WHERE verificationStatus = 'PENDING'` and the `updatedAt` the admin's queue showed. Prisma bumps `@updatedAt` on every write, so a stale admin tab cannot flip a decided company or approve details edited, or rejected and resubmitted, after it loaded. A revocation writes only `WHERE verificationStatus = 'VERIFIED'` (plus the loaded `updatedAt` from the admin list), audited as `COMPANY_VERIFICATION_REVOKED` (migration `20261129120000_audit_action_company_verification_revoked`).
 
@@ -296,3 +298,58 @@ Migration `20261114120000_company_verification_review`. Expand-only: both column
 - `20261202120200_notifications_unread_chat_message_unique`: the partial unique index described
   under Indexes. It names the new enum value, so it cannot share the previous migration's
   transaction.
+
+## Private chat threads (2026-12-02)
+
+A job chat becomes one private conversation between the company and each candidate. The change
+ships in three deploys, so old code, stale previews (which share the production database and never
+run migrations) and new code never share a table:
+
+| Deploy              | Migration                                                                                                  | Code                                                            |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 1, expand           | `20261202130000_chat_threads`: new tables, index, function. `20261202130100_chat_threads_backfill` runs it | none reads the new tables; `leaveChat` marks the thread as left |
+| 2, switch           | runs the backfill again to catch up                                                                        | every chat read and write uses threads                          |
+| 3, contract (owner) | freeze, final backfill, guarded check, drop the shared rooms                                               | none                                                            |
+
+| Table                  | Use                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chat_threads`         | One row per (`chatAreaId`, `candidateId`), unique. The two parties are the area's company and the candidate; no column can name a third reader. `candidateLeftAt` records leaving. `lastMessageAt` and `lastFromCandidate` sort the company's per-job inbox. `backfilledAt` belongs to the migration: deploy 2 drops it from the Prisma schema and deploy 3 drops the column. |
+| `chat_thread_messages` | A message in one thread. `broadcastId` is shared by every copy of one company message sent to all open threads of an area, unique per thread. A copied room-wide message keeps its old id there.                                                                                                                                                                              |
+
+`chat_threads_backfill()` returns `(threads_added, copies_added, unplaced)`. It creates a thread
+for every candidate who holds a seat or ever posted in a room. A candidate without a seat gets
+`candidateLeftAt` only if they left: `leaveChat` writes a `CHAT_PARTICIPANT_REMOVED` audit row on
+the `chat_area` in the transaction that deletes the seat, and that row is the evidence. Rejection
+and withdrawal write no such row, so they mark nothing (the stage closes the thread), and neither
+does being re-shortlisted without regaining a seat. Every thread it makes gets `backfilledAt`,
+which nothing else writes. With `reconcile_departures => true`, it also keeps "left" true to the
+rooms since an earlier run: it marks a thread whose candidate left since, and clears the mark of one
+who holds a seat again. A thread that thread code has written to is left alone. Seats
+are true only while room-era code serves, so only the deploy 1 and deploy 2 migrations pass `true`.
+Every other call, checks and the deploy 3 run included, takes the default `false`. It moves each
+candidate message
+into its thread under the same id, and copies each company message into every thread whose
+candidate could read it: seated, or posted after it. It moves the sort keys forward, rewrites chat
+notifications to carry the reader's `chatThreadId` and `areaId`, and drops `chatAreaId` from a chat
+notification whose reader has no thread there. `unplaced` counts room messages with no copy in any
+thread: company posts nobody left can be shown, which deploy 3 deletes. A rerun adds nothing. No
+run deletes anything, and the only update to a thread besides its sort keys is its departure mark.
+
+Each migration starts with `SET LOCAL lock_timeout = '5s'`. Prisma runs a migration file as one
+transaction, so a deploy that cannot get its locks fails without leaving partial work. Recover with
+`bunx prisma migrate resolve --rolled-back <name>` and redeploy. Until then every later production
+deploy is blocked. Do not deploy a chat migration around 02:00 UTC, when retention hard-deletes
+users: the two can deadlock, and one of them fails.
+
+Creating the tables locks `users`, `chat_areas` and `notifications` for moments. The copy runs in the
+next migration, and blocks notification writes only from its last two steps to its commit: 221 ms at
+50,000 messages on a local Postgres. Do not add work after that lock that grows with the messages.
+
+After each run, check both. The second must return 0:
+
+```sql
+SELECT * FROM chat_threads_backfill();
+SELECT count(*) FROM chat_thread_messages m
+  JOIN chat_threads t ON t.id = m."threadId" JOIN chat_areas a ON a.id = t."chatAreaId"
+ WHERE m."senderId" NOT IN (t."candidateId", a."companyId");
+```

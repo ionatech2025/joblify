@@ -281,6 +281,8 @@ model User {
   chatAreasOwned   ChatArea[]            @relation("ChatAreasOwned")
   chatMemberships  ChatParticipant[]
   chatMessagesSent ChatMessage[]
+  chatThreads      ChatThread[]          @relation("ChatThreadCandidate")
+  chatThreadSends  ChatThreadMessage[]   @relation("ChatThreadSender")
 
   @@index([userType, deletedAt])
   @@index([deletedAt])
@@ -667,6 +669,7 @@ model ChatArea {
 
   participants ChatParticipant[]
   messages     ChatMessage[]
+  threads      ChatThread[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -703,6 +706,53 @@ model ChatMessage {
 
   @@index([chatAreaId, createdAt])
   @@map("chat_messages")
+}
+
+/// One private conversation inside a chat area: the area's company and one
+/// candidate, nobody else. chat_threads_backfill() (SQL, see the chat_threads
+/// migration) copies the legacy shared rooms into these rows.
+model ChatThread {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  chatAreaId        String    @db.Uuid
+  candidateId       String    @db.Uuid
+  /// The candidate left: sends close both ways until the candidate reopens.
+  candidateLeftAt   DateTime?
+  lastMessageAt     DateTime?
+  lastFromCandidate Boolean   @default(false)
+  /// Set only by chat_threads_backfill(), on every thread it makes. Only such a
+  /// thread can be marked as left by a later run.
+  backfilledAt      DateTime?
+  createdAt         DateTime  @default(now())
+
+  chatArea  ChatArea            @relation(fields: [chatAreaId], references: [id], onDelete: Cascade)
+  candidate User                @relation("ChatThreadCandidate", fields: [candidateId], references: [id], onDelete: Cascade)
+  messages  ChatThreadMessage[]
+
+  @@unique([chatAreaId, candidateId])
+  @@index([candidateId, lastMessageAt(sort: Desc)])
+  @@index([chatAreaId, lastMessageAt(sort: Desc)])
+  @@map("chat_threads")
+}
+
+model ChatThreadMessage {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  threadId      String          @db.Uuid
+  senderId      String          @db.Uuid
+  kind          ChatMessageKind @default(TEXT)
+  body          String
+  attachmentUrl String?
+  /// Shared by every copy of one message the company sent to all open threads
+  /// of an area. A legacy room-wide company message keeps its old id here.
+  broadcastId   String?         @db.Uuid
+  createdAt     DateTime        @default(now())
+
+  thread ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  sender User       @relation("ChatThreadSender", fields: [senderId], references: [id], onDelete: Cascade)
+
+  // A broadcast lands at most once per thread; NULLs (direct messages) never collide.
+  @@unique([threadId, broadcastId])
+  @@index([threadId, createdAt])
+  @@map("chat_thread_messages")
 }
 
 // ============================================================================

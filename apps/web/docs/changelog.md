@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-03 — Private chat threads, deploy 1: the tables
+
+- **New tables, nothing reads them yet:** `chat_threads` (one conversation between a chat area's
+  company and one candidate) and `chat_thread_messages`, with a partial unique index that keeps one
+  unread chat notification per person per thread. No existing table gains a column, so previews,
+  which share the production database without running migrations, keep working.
+- **The shared rooms are copied, not moved:** `chat_threads_backfill()` gives every candidate who
+  held a seat or posted a thread, moves their own messages into it under the same id, and copies
+  each company message into the threads of the candidates who could read it. Chat notifications
+  gain the reader's thread id. The migration runs it once, and deploy 2 runs it again for whatever
+  the old code writes in between. A rerun adds nothing. See `docs/DATABASE.md`, Private chat
+  threads, and `docs/adr/ADR-0001-private-chat-threads.md`.
+- **Leaving is recorded on the thread:** `leaveChat` marks the candidate's private thread in the
+  same transaction that removes their seat, so a candidate who leaves before the switch stays left.
+- **Safe under live traffic:** the copy runs in its own migration, so creating the tables does not
+  hold locks while data copies. Times are written in UTC whatever the server's timezone, and a
+  candidate shortlisted while the copy runs keeps their chat link.
+
 ## 2026-12-02 — A page for each application
 
 - **Application page:** `/jobseeker/applications/<id>` shows a candidate what they applied for and
