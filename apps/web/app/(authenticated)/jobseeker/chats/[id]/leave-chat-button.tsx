@@ -25,6 +25,8 @@ export function LeaveChatButton({ threadId, left }: { threadId: string; left: bo
     startTransition(async () => {
       try {
         await (left ? reopenChat : leaveChat)(threadId);
+        // The label flips in place; this says so to a screen reader too.
+        toast.success(left ? 'Chat reopened' : 'You left the chat');
       } catch (err) {
         toast.error(
           left ? "Couldn't reopen the chat" : "Couldn't leave the chat",
