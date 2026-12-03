@@ -54,14 +54,13 @@ curl -H "Authorization: Bearer ${CRON_SECRET}" "${URL}/api/v1/cron/<name>"
 
 **Retention cron looks wrong (0 deletes for days, or a sudden spike).** Confirm it actually ran: Vercel Observability → Functions → `/api/v1/cron/retention` → check invocation history and response body counts. Manually trigger with the curl command above to see fresh counts. Cross-check against the policy table in [COMPLIANCE.md](./COMPLIANCE.md#retention-policy) — a spike usually means a backlog from a prior failed run (harmless, it'll catch up), a silence usually means the cron stopped firing (check `vercel.ts` crons config didn't get dropped in a deploy) or `CRON_SECRET` rotated without updating Vercel env.
 
-**Job chat area shows candidates who are not shortlisted.** A job chat area seats only candidates whose application to that job is shortlisted or further (`CHAT_JOIN_STATUSES` in `lib/applications/transitions.ts`). Seats granted before that rule shipped stay until you remove them. From `apps/web`, run the cleanup script. It reports by default and deletes only with `--apply`:
+**Private chat threads: after deploy 2, and before deploy 3.** Deploy 2 is the release that contains the migration `20261202140000_chat_threads_catch_up`. Background: [DATABASE.md](./DATABASE.md#private-chat-threads-2026-12-02).
 
-```bash
-DATABASE_URL=<target database URL> bun run scripts/cleanup-stale-chat-seats.ts           # report counts per chat area
-DATABASE_URL=<target database URL> bun run scripts/cleanup-stale-chat-seats.ts --apply   # delete those seats
-```
+1. As soon as deploy 2 serves production, run `SELECT * FROM chat_threads_backfill();` once. It copies what the previous build wrote to the rooms while the new one was building. Do not run it again before deploy 3.
+2. Run the read-only check in DATABASE.md. It must return 0.
+3. If deploy 2 has to be rolled back, the previous build shows the shared rooms again. Messages written in threads stay stored but invisible until deploy 2 is promoted again, so fix forward where you can.
 
-Bun loads `.env.local` automatically, so without an explicit `DATABASE_URL` the script uses the database that file names. The script removes only job-seeker seats in job chat areas. It never removes a company seat or a seat in a virtual-intern area. It is safe to rerun: a second run reports 0.
+Deploy 3 deletes the shared rooms and is the owner's decision. It needs a Neon snapshot and at least 7 days of deploy 2 in production.
 
 ## Respond to a personal data breach
 

@@ -220,20 +220,35 @@ decision is refused as a whole. Publishing (`postJob`, `updateJob`) re-reads the
 `FOR SHARE` inside its write transaction, so a publish that races a revocation either waits and is
 refused, or commits first and is archived by it.
 
-Chat is the usual channel for a job scam, so its rules limit what a bad actor in a room can do
-(`app/actions/chat.ts`):
+Chat is the usual channel for a job scam, so its rules limit what a bad actor can do with it. One
+module, `lib/chat/thread.ts`, owns every chat read, rule and write:
 
-- A job chat is one room for the company and every shortlisted candidate. Only the area's company
-  may send `MATERIAL` or `INTERVIEW_DETAILS`, and its messages carry an "Employer · <company>"
-  marker, so a candidate cannot pose as the employer. Candidates see each other only as
-  "Candidate" (`toChatMessages` applies one rule to the page and the poll).
-- Nobody can post in the chat of a job whose `deletedAt` is set. Removing a job through a report
-  closes its chat at once, and the candidate's page warns them.
-- Nobody can post in any chat of a company that is not `VERIFIED`. A company reaches chat only once
-  verified, so this closes every room of a revoked company, and the candidate's page warns them.
-- A candidate can leave any chat (`leaveChat`, own seat only, audited as
-  `CHAT_PARTICIPANT_REMOVED`). A company can seat a virtual intern only if the intern subscribes to
-  it as one.
+- A chat is one private thread between the area's company and one candidate. Its two parties are
+  the area's `companyId` and the thread's `candidateId`, and no column can name a third reader.
+  `viewThread` is the only read gate, for both thread pages and the poll. A stranger's thread, an
+  unknown id, a malformed id and a moderated job's thread give the same 404, so ids cannot be
+  probed. Admins have no chat view. `tests/unit/chat-threads-privacy.db.test.tsx` tries every user
+  on every thread and every surface.
+- Privacy is decided when a message is written. A message to everyone is copied into each thread
+  open at that moment, so read access never has to be revoked. The copy says it went to everyone
+  and never to whom.
+- `closedReason` is the one rule for sending, checked on every send: a deleted account, an employer
+  that is not `VERIFIED`, a job removed after an upheld report, a job removed by its company, a
+  candidate who left, an application out of `CHAT_JOIN_STATUSES`, or an ended virtual-intern
+  subscription. The first that applies is shown to each party. A candidate keeps reading their own
+  closed thread, with the safety warning above it.
+- After an upheld report the company reads nothing of that job's chats (issue #138): no names, no
+  messages, and the poll returns 404. The layout, the Everyone pane, the thread page and the poll
+  each refuse on their own.
+- Only the company may send `INTERVIEW_DETAILS`, and its messages carry an "Employer · <company>"
+  marker, so a candidate cannot pose as the employer.
+- A candidate without a name on file is "Job seeker" in chat (`personName`). Chat never selects an
+  e-mail: an intern who only subscribed has not given theirs to the company.
+- A candidate can leave any chat (`leaveChat`, own thread only, audited as
+  `CHAT_PARTICIPANT_REMOVED` on `chat_thread`). Only they can reopen it: a company that starts the
+  chat again, or re-shortlists them, gets the closed thread. A company can start a thread only with
+  a candidate in a chat stage for that job, or an intern who subscribes to it as one, and only while
+  `VERIFIED` (`lockVerified`, in the transaction that creates the thread).
 - Company outreach is bounded: a re-invite waits 30 days after a decline, and a job share
   (`shareJobLimit`) reaches only a public profile or a subscriber, once per job.
 

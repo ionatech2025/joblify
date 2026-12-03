@@ -80,8 +80,8 @@ export default function PrivacyPage() {
 
         <h2>Who receives your data</h2>
         <p>
-          Employers you apply to receive your application, cover letter and résumé. Other candidates
-          in a shared job chat see your name. Operational processors (
+          Employers you apply to receive your application, cover letter and résumé. A chat is
+          between you and the employer; other candidates do not see it. Operational processors (
           <a href="/legal/processors">listed here</a>) provide hosting, database, search, email,
           monitoring and AI services under data-processing agreements. Some of them are located in,
           or access data from, the United States; where personal data leaves the EEA or UK it is

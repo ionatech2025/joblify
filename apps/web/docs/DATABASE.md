@@ -58,7 +58,8 @@ The Prisma schema declares them in the `datasource db.extensions` block, but Neo
    └──────────────┘                    └──────────────┘
 ```
 
-Plus: `Invitation`, `JobView`.
+Plus: `Invitation`, `JobView`, and chat: `ChatArea` (one per job, one per company for virtual
+interns) holds one `ChatThread` per candidate, which holds `ChatThreadMessage` rows.
 
 ## Identity & access
 
@@ -345,10 +346,18 @@ Creating the tables locks `users`, `chat_areas` and `notifications` for moments.
 next migration, and blocks notification writes only from its last two steps to its commit: 221 ms at
 50,000 messages on a local Postgres. Do not add work after that lock that grows with the messages.
 
-After each run, check both. The second must return 0:
+Deploy 2 removed `ChatParticipant`, `ChatMessage` and `backfilledAt` from the Prisma schema, so no
+code can read them. The tables and the column stay until deploy 3, so a `prisma migrate dev` diff
+proposes dropping them: hand-remove those DROPs.
+
+Run `SELECT * FROM chat_threads_backfill();` once, as soon as a deploy is live, to copy what the old
+build wrote while the new one was building. Do not run it later than that before deploy 3. It
+decides who could read a room post from seats, and nothing keeps seats up to date after the switch,
+so a post a stale preview makes in an old room would reach a candidate rejected since.
+
+This check only reads, and must return 0:
 
 ```sql
-SELECT * FROM chat_threads_backfill();
 SELECT count(*) FROM chat_thread_messages m
   JOIN chat_threads t ON t.id = m."threadId" JOIN chat_areas a ON a.id = t."chatAreaId"
  WHERE m."senderId" NOT IN (t."candidateId", a."companyId");
