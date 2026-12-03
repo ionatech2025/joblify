@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-04 — Private chat threads: audit fixes
+
+- **Leaving keeps your place:** Leave chat and Reopen chat refresh the page in place, so keyboard and
+  screen-reader focus stays on the button instead of jumping to the top of the page.
+- **No deadlock with the nightly cleanup:** removing a job no longer locks its rejected and withdrawn
+  applications, which the 02:00 UTC retention run may be deleting at the same moment.
+- **Runbooks:** the incident steps now say never to roll back past the private chat switch.
+
 ## 2026-12-03 — Private chat threads: late room posts
 
 - **What the old build wrote during the switch:** it served until deploy 2 finished building, so a
