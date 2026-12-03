@@ -242,8 +242,10 @@ module, `lib/chat/thread.ts`, owns every chat read, rule and write:
   message may land before a leave, rejection, withdrawal, unsubscribe, removal or revocation, never
   after it. Removing a job locks every application of a live account in the same order
   (`closeOpenApplications`), which covers a candidate already `HIRED` and one being moved back from
-  Rejected. A deleted account's applications are left to the nightly retention run. One limit: an account deleted in the same instant takes
-  none of those locks, so one message can land as it commits.
+  Rejected. A stage move that waited on the removal reads the job again and is refused. A deleted
+  account's applications are left to the nightly retention run, and safety warnings skip deleted
+  accounts. One limit: an account deleted in the same instant takes none of those locks, so one
+  message can land as it commits.
 - After an upheld report the company reads nothing of that job's chats (issue #138): no names, no
   messages, no counts, and the poll returns 404. The layout, the Everyone pane, the thread page and
   the poll each refuse on their own, and the chats list shows the area without its activity. It can

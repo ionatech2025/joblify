@@ -24,7 +24,9 @@ import { lockVerified, NotVerified } from '@/lib/companies/verified';
 import { chatOpenedNotice, ensureThread } from '@/lib/chat/thread';
 
 class StatusMovedError extends Error {}
+class JobDeletedError extends Error {}
 
+const JOB_DELETED = 'This job was deleted, so its applications can no longer change.';
 const STATUS_MOVED =
   'This application changed before your update was saved, so nothing was changed. The board now shows its current status.';
 
@@ -50,7 +52,7 @@ export async function updateApplicantStatus(
     return fail('This candidate deleted their account, so their application can no longer change.');
   }
   if (application.jobPost.deletedAt) {
-    return fail('This job was deleted, so its applications can no longer change.');
+    return fail(JOB_DELETED);
   }
 
   const previousStatus = application.status;
@@ -92,6 +94,13 @@ export async function updateApplicantStatus(
           data: { status },
         });
         if (count === 0) throw new StatusMovedError();
+        // The update may have waited on a job removal that locked this row, and
+        // its filter read the job before that removal committed. Read it again.
+        const job = await tx.jobPost.findUniqueOrThrow({
+          where: { id: application.jobPostId },
+          select: { deletedAt: true },
+        });
+        if (job.deletedAt) throw new JobDeletedError();
         await tx.notification.create({
           data: {
             userId: application.jobSeekerId,
@@ -137,9 +146,9 @@ export async function updateApplicantStatus(
     if (err instanceof NotVerified) {
       return fail('Your company is no longer verified, so you cannot move applicants.');
     }
-    if (!(err instanceof StatusMovedError)) throw err;
+    if (!(err instanceof StatusMovedError || err instanceof JobDeletedError)) throw err;
     updateTag(tags.jobApplicants(application.jobPostId));
-    return fail(STATUS_MOVED);
+    return fail(err instanceof JobDeletedError ? JOB_DELETED : STATUS_MOVED);
   }
 
   updateTag(tags.userApplications(application.jobSeekerId));
