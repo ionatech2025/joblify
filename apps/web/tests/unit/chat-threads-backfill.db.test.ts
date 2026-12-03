@@ -99,6 +99,34 @@ async function payload(id: string) {
   return n.payload as Record<string, unknown>;
 }
 
+const ROLLBACK = new Error('rollback');
+const NEWCOMER = '00000000-0000-4000-8000-00000000c0de';
+
+// Runs against the seeded rooms with one extra candidate, then undoes everything.
+async function withNewcomer<T>(run: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  let out: T;
+  await db
+    .$transaction(async (tx) => {
+      await tx.$executeRaw`
+        INSERT INTO users (id, "clerkUserId", email, "userType", "updatedAt")
+        VALUES (${NEWCOMER}::uuid, 'legacy_newcomer', 'newcomer@legacy.test', 'JOB_SEEKER', now())`;
+      out = await run(tx);
+      throw ROLLBACK;
+    })
+    .catch((err: unknown) => {
+      if (err !== ROLLBACK) throw err;
+    });
+  return out!;
+}
+
+async function newcomerThread(tx: Prisma.TransactionClient) {
+  const [row] = await tx.$queryRaw<{ left: boolean; skewSeconds: number }[]>`
+    SELECT "candidateLeftAt" IS NOT NULL AS left,
+           abs(extract(epoch FROM "backfilledAt" - timezone('utc', now())))::float8 AS "skewSeconds"
+      FROM chat_threads WHERE "chatAreaId" = ${L.roomR}::uuid AND "candidateId" = ${NEWCOMER}::uuid`;
+  return row!;
+}
+
 async function invariantBreaches() {
   const [row] = await db.$queryRaw<{ n: number }[]>`
     SELECT count(*)::int AS n
@@ -231,39 +259,28 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
   });
 
   it('keeps the link of a candidate shortlisted while the backfill runs', async () => {
-    const newcomer = '00000000-0000-4000-8000-00000000c0de';
     const added = '00000000-0000-4000-8000-00000000c0df';
-    const rollback = new Error('rollback');
-    let link: unknown;
-    await db
-      .$transaction(async (tx) => {
-        await tx.$executeRaw`
-          INSERT INTO users (id, "clerkUserId", email, "userType", "updatedAt")
-          VALUES (${newcomer}::uuid, 'legacy_newcomer', 'newcomer@legacy.test', 'JOB_SEEKER', now())`;
-        // Each step of the function reads fresh data, so a shortlisting can
-        // commit after step 1 has made the threads. The trigger stands in for it.
-        await tx.$executeRawUnsafe(`
-          CREATE FUNCTION shortlist_midway() RETURNS trigger LANGUAGE plpgsql AS $$
-          BEGIN
-            INSERT INTO chat_participants ("chatAreaId", "userId")
-            VALUES ('${L.roomR}', '${newcomer}') ON CONFLICT DO NOTHING;
-            INSERT INTO notifications (id, "userId", kind, payload)
-            VALUES ('${added}', '${newcomer}', 'CHAT_AREA_ADDED', '{"chatAreaId":"${L.roomR}"}')
-            ON CONFLICT DO NOTHING;
-            RETURN NULL;
-          END $$`);
-        await tx.$executeRawUnsafe(`
-          CREATE TRIGGER shortlist_midway AFTER INSERT ON chat_thread_messages
-          FOR EACH STATEMENT EXECUTE FUNCTION shortlist_midway()`);
-        await tx.$queryRaw`SELECT * FROM chat_threads_backfill()`;
-        const [row] = await tx.$queryRaw<{ payload: unknown }[]>`
-          SELECT payload FROM notifications WHERE id = ${added}::uuid`;
-        link = row!.payload;
-        throw rollback;
-      })
-      .catch((err: unknown) => {
-        if (err !== rollback) throw err;
-      });
+    const link = await withNewcomer(async (tx) => {
+      // Each step of the function reads fresh data, so a shortlisting can
+      // commit after step 1 has made the threads. The trigger stands in for it.
+      await tx.$executeRawUnsafe(`
+        CREATE FUNCTION shortlist_midway() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          INSERT INTO chat_participants ("chatAreaId", "userId")
+          VALUES ('${L.roomR}', '${NEWCOMER}') ON CONFLICT DO NOTHING;
+          INSERT INTO notifications (id, "userId", kind, payload)
+          VALUES ('${added}', '${NEWCOMER}', 'CHAT_AREA_ADDED', '{"chatAreaId":"${L.roomR}"}')
+          ON CONFLICT DO NOTHING;
+          RETURN NULL;
+        END $$`);
+      await tx.$executeRawUnsafe(`
+        CREATE TRIGGER shortlist_midway AFTER INSERT ON chat_thread_messages
+        FOR EACH STATEMENT EXECUTE FUNCTION shortlist_midway()`);
+      await tx.$queryRaw`SELECT * FROM chat_threads_backfill()`;
+      const [row] = await tx.$queryRaw<{ payload: unknown }[]>`
+        SELECT payload FROM notifications WHERE id = ${added}::uuid`;
+      return row!.payload;
+    });
     expect(link).toEqual({ chatAreaId: L.roomR });
   });
 
@@ -372,6 +389,55 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
       [L.kim]: false,
       [L.hal]: false,
     });
+  });
+
+  it('does not call a re-shortlisted candidate without a seat a leaver', async () => {
+    const thread = await withNewcomer(async (tx) => {
+      await tx.$executeRaw`
+        INSERT INTO resumes (id, "userId", title, "fileBlobUrl", "fileMime", "fileSizeBytes", "updatedAt")
+        VALUES (${NEWCOMER}::uuid, ${NEWCOMER}::uuid, 'cv', 'blob', 'application/pdf', 1, now())`;
+      await tx.$executeRaw`
+        INSERT INTO job_applications ("jobPostId", "jobSeekerId", "resumeId", status, "updatedAt")
+        VALUES (${L.jobR}::uuid, ${NEWCOMER}::uuid, ${NEWCOMER}::uuid, 'SHORTLISTED', now())`;
+      await tx.$executeRaw`
+        INSERT INTO chat_messages ("chatAreaId", "senderId", body)
+        VALUES (${L.roomR}::uuid, ${NEWCOMER}::uuid, 'posted before the rejection')`;
+      await tx.$queryRaw`SELECT * FROM chat_threads_backfill(reconcile_departures => true)`;
+      return newcomerThread(tx);
+    });
+    expect(thread.left).toBe(false);
+  });
+
+  it('catches a leave stamped just before the run that made the thread, and forgets it on re-seating', async () => {
+    const { afterLeave, afterReturn } = await withNewcomer(async (tx) => {
+      await tx.$executeRaw`
+        INSERT INTO chat_participants ("chatAreaId", "userId") VALUES (${L.roomR}::uuid, ${NEWCOMER}::uuid)`;
+      await tx.$queryRaw`SELECT * FROM chat_threads_backfill(reconcile_departures => true)`;
+      await tx.$executeRaw`DELETE FROM chat_participants WHERE "userId" = ${NEWCOMER}::uuid`;
+      await tx.$executeRaw`
+        INSERT INTO audit_events ("actorId", action, entity, "entityId", "createdAt")
+        VALUES (${NEWCOMER}::uuid, 'CHAT_PARTICIPANT_REMOVED', 'chat_area', ${L.roomR},
+                timezone('utc', now()) - interval '30 seconds')`;
+      await tx.$queryRaw`SELECT * FROM chat_threads_backfill(reconcile_departures => true)`;
+      const afterLeave = (await newcomerThread(tx)).left;
+      await tx.$executeRaw`
+        INSERT INTO chat_participants ("chatAreaId", "userId") VALUES (${L.roomR}::uuid, ${NEWCOMER}::uuid)`;
+      await tx.$queryRaw`SELECT * FROM chat_threads_backfill(reconcile_departures => true)`;
+      return { afterLeave, afterReturn: (await newcomerThread(tx)).left };
+    });
+    expect(afterLeave).toBe(true);
+    expect(afterReturn).toBe(false);
+  });
+
+  it('stamps threads in UTC whatever the server timezone', async () => {
+    const { skewSeconds } = await withNewcomer(async (tx) => {
+      await tx.$executeRaw`SET LOCAL timezone = 'Africa/Kampala'`;
+      await tx.$executeRaw`
+        INSERT INTO chat_participants ("chatAreaId", "userId") VALUES (${L.roomR}::uuid, ${NEWCOMER}::uuid)`;
+      await tx.$queryRaw`SELECT * FROM chat_threads_backfill()`;
+      return newcomerThread(tx);
+    });
+    expect(skewSeconds).toBeLessThan(60);
   });
 
   it('never marks a thread that thread code made as left, whatever the run', async () => {

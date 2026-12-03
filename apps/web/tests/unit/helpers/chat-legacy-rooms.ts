@@ -145,6 +145,10 @@ export const LEGACY_ROOMS_SQL: string[] = [
   `INSERT INTO chat_participants ("chatAreaId", "userId") VALUES ${seats
     .map(([room, u]) => `('${room}', '${u}')`)
     .join(', ')}`,
+  // What room-era leaveChat records beside the seat it deletes.
+  `INSERT INTO audit_events ("actorId", action, entity, "entityId") VALUES
+    ('${L.dan}', 'CHAT_PARTICIPANT_REMOVED', 'chat_area', '${L.roomR}'),
+    ('${L.jon}', 'CHAT_PARTICIPANT_REMOVED', 'chat_area', '${L.roomV}')`,
   `INSERT INTO chat_messages (id, "chatAreaId", "senderId", body, "createdAt") VALUES ${LEGACY_MESSAGES.map(
     (m) => `('${m.id}', '${m.room}', '${m.sender}', '${m.body}', ${at(m.at)})`,
   ).join(', ')}`,

@@ -1,7 +1,9 @@
 -- Private chat threads, step 1 of 3 (expand). A thread is one conversation
 -- between a chat area's company and one candidate. This migration only adds:
--- two tables, an index on notifications and chat_threads_backfill(), then runs
--- the backfill once. No existing table gains a column, so a preview built
+-- two tables, an index on notifications and chat_threads_backfill(). The next
+-- migration runs the backfill, in its own transaction, so the locks creating
+-- these takes on users, chat_areas and notifications are gone before any data
+-- is copied. No existing table gains a column, so a preview built
 -- before this migration (previews share the production database and never run
 -- migrations) keeps working, and the build still serving during the deploy
 -- never reads the new tables.
@@ -67,8 +69,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS "notifications_unread_chat_thread_unique"
 -- before the legacy tables are dropped, because code built before the switch
 -- keeps writing to the rooms until then. It never updates or deletes a thread
 -- or a thread message, and the sort keys only move forward, so it can run
--- beside live thread traffic. The one exception is step 1b, which marks
--- candidates who left a room after an earlier run.
+-- beside live thread traffic. The one exception is step 1b, which keeps
+-- "left" true to the rooms between runs.
+--
+-- Times are written as UTC explicitly: the app stores UTC in timestamps without
+-- a zone, and now() alone would be the server's local time.
 --
 -- Step 1b reads seats, which tell the truth only while room-era code serves:
 -- once thread code serves, nothing writes seats. So it runs only when asked,
@@ -81,43 +86,48 @@ LANGUAGE plpgsql AS $$
 DECLARE
   n integer;
 BEGIN
-  -- 1. A thread for every candidate who holds a seat or ever posted. A poster
-  --    without a seat whose stage still allows chat (or any intern without a
-  --    seat) had left the room; one rejected or withdrawn is closed by stage.
-  --    Keep the stage list equal to CHAT_JOIN_STATUSES in
-  --    lib/applications/transitions.ts. backfilledAt marks the thread as made
-  --    here; nothing else writes it.
+  -- 1. A thread for every candidate who holds a seat or ever posted. One
+  --    without a seat left the room only if leaveChat recorded it (the audit
+  --    row it writes in the same transaction as the seat delete); otherwise
+  --    rejection or withdrawal took the seat, and their stage decides whether
+  --    the thread is open. backfilledAt marks the thread as made here; nothing
+  --    else writes it.
   INSERT INTO chat_threads ("chatAreaId", "candidateId", "candidateLeftAt", "backfilledAt")
   SELECT x.area, x.uid,
-         CASE WHEN x.seated THEN NULL
-              WHEN a.kind = 'VIRTUAL_INTERN'
-                OR ja.status::text IN ('SHORTLISTED', 'INTERVIEW_SCHEDULED', 'OFFER_EXTENDED', 'HIRED')
-              THEN now() END,
-         now()
+         CASE WHEN NOT x.seated AND EXISTS (
+                SELECT 1 FROM audit_events e
+                 WHERE e.action = 'CHAT_PARTICIPANT_REMOVED' AND e.entity = 'chat_area'
+                   AND e."entityId" = x.area::text AND e."actorId" = x.uid)
+              THEN timezone('utc', now()) END,
+         timezone('utc', now())
     FROM (SELECT area, uid, bool_or(seated) AS seated
             FROM (SELECT "chatAreaId" AS area, "userId" AS uid, true AS seated FROM chat_participants
                   UNION ALL
                   SELECT "chatAreaId", "senderId", false FROM chat_messages) s
            GROUP BY area, uid) x
-    JOIN chat_areas a ON a.id = x.area
     JOIN users u ON u.id = x.uid AND u."userType" = 'JOB_SEEKER'
-    LEFT JOIN job_applications ja ON ja."jobPostId" = a."jobPostId" AND ja."jobSeekerId" = x.uid
   ON CONFLICT ("chatAreaId", "candidateId") DO NOTHING;
   GET DIAGNOSTICS threads_added = ROW_COUNT;
 
-  -- 1b. A candidate who left a room after the run that made their thread
-  --     (room-era leaving deletes only the seat) would otherwise find the
-  --     thread open to the company again. Seats alone cannot tell leaving
-  --     from rejection, or a re-shortlisted candidate who left again from one
-  --     who was never re-seated, so the evidence is the audit row room-era
-  --     leaveChat writes in the same transaction as the seat delete, and only
-  --     there: CHAT_PARTICIPANT_REMOVED on the chat_area. A candidate without
-  --     such a row is never marked; their stage decides whether the thread is
-  --     open. Only threads made here qualify, with no seat now and no row that
-  --     thread code wrote (one that is no copy of a room message).
+  -- 1b. While room-era code serves, the seat is the truth: a candidate who
+  --     left and was added back is in the room again, and one who left after
+  --     the run that made their thread is not. Leaving is told from rejection
+  --     by leaveChat's audit row since that run. The minute of slack covers
+  --     the app stamping that row before it commits, on its own clock. Neither
+  --     touches a thread that thread code wrote to (a row that is no copy of a
+  --     room message).
   IF reconcile_departures THEN
     UPDATE chat_threads t
-       SET "candidateLeftAt" = now()
+       SET "candidateLeftAt" = NULL
+     WHERE t."candidateLeftAt" IS NOT NULL
+       AND EXISTS (SELECT 1 FROM chat_participants p
+                    WHERE p."chatAreaId" = t."chatAreaId" AND p."userId" = t."candidateId")
+       AND NOT EXISTS (SELECT 1 FROM chat_thread_messages c
+                        WHERE c."threadId" = t.id
+                          AND NOT EXISTS (SELECT 1 FROM chat_messages m
+                                           WHERE m.id = coalesce(c."broadcastId", c.id)));
+    UPDATE chat_threads t
+       SET "candidateLeftAt" = timezone('utc', now())
      WHERE t."backfilledAt" IS NOT NULL
        AND t."candidateLeftAt" IS NULL
        AND NOT EXISTS (SELECT 1 FROM chat_participants p
@@ -125,7 +135,7 @@ BEGIN
        AND EXISTS (SELECT 1 FROM audit_events e
                     WHERE e.action = 'CHAT_PARTICIPANT_REMOVED' AND e.entity = 'chat_area'
                       AND e."entityId" = t."chatAreaId"::text AND e."actorId" = t."candidateId"
-                      AND e."createdAt" >= t."backfilledAt")
+                      AND e."createdAt" >= t."backfilledAt" - interval '1 minute')
        AND NOT EXISTS (SELECT 1 FROM chat_thread_messages c
                         WHERE c."threadId" = t.id
                           AND NOT EXISTS (SELECT 1 FROM chat_messages m
@@ -161,8 +171,13 @@ BEGIN
      SET "lastMessageAt" = l."createdAt", "lastFromCandidate" = (l."senderId" = t."candidateId")
     FROM (SELECT DISTINCT ON ("threadId") "threadId", "senderId", "createdAt"
             FROM chat_thread_messages
-           ORDER BY "threadId", "createdAt" DESC) l
+           ORDER BY "threadId", "createdAt" DESC, id DESC) l
    WHERE l."threadId" = t.id AND (t."lastMessageAt" IS NULL OR l."createdAt" > t."lastMessageAt");
+
+  -- Steps 5 and 6 update many notifications in no particular order, as "mark all
+  -- read" does, so the two would deadlock row by row. Writers wait here instead,
+  -- for these two statements only.
+  LOCK TABLE notifications IN SHARE ROW EXCLUSIVE MODE;
 
   -- 5. Chat notifications point at the reader's own thread. Compared as text,
   --    so a malformed payload is skipped, never cast. A row that would
@@ -204,5 +219,3 @@ BEGIN
   RETURN NEXT;
 END;
 $$;
-
-SELECT * FROM chat_threads_backfill(reconcile_departures => true);
