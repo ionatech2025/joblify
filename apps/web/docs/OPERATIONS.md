@@ -56,9 +56,9 @@ curl -H "Authorization: Bearer ${CRON_SECRET}" "${URL}/api/v1/cron/<name>"
 
 **Private chat threads: after deploy 2, and before deploy 3.** Deploy 2 is the release that contains the migration `20261202140000_chat_threads_catch_up`. Background: [DATABASE.md](./DATABASE.md#private-chat-threads-2026-12-02).
 
-1. As soon as deploy 2 serves production, run `SELECT * FROM chat_threads_backfill();` once. It copies what the previous build wrote to the rooms while the new one was building. Do not run it again before deploy 3.
+1. Ship the next release straight after deploy 2. Its migration runs `chat_threads_backfill()` once, to copy what the previous build wrote to the rooms while deploy 2 was building. Do not also run the function by hand, and do not run it again before deploy 3.
 2. Run the read-only check in DATABASE.md. It must return 0.
-3. If deploy 2 has to be rolled back, the previous build shows the shared rooms again. Messages written in threads stay stored but invisible until deploy 2 is promoted again, so fix forward where you can.
+3. Roll forward only. The build before deploy 2 reads the shared rooms by seats frozen at the switch, so a rollback would show a room to everyone rejected, withdrawn or departed since.
 
 Deploy 3 deletes the shared rooms and is the owner's decision. It needs a Neon snapshot and at least 7 days of deploy 2 in production.
 

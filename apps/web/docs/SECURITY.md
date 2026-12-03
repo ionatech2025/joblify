@@ -240,11 +240,15 @@ module, `lib/chat/thread.ts`, owns every chat read, rule and write:
 - The check is made in the transaction that writes the message, after `lockForSend` holds the
   company's profile, the applications (or intern subscriptions) and the threads, in that order. So a
   message may land before a leave, rejection, withdrawal, unsubscribe, removal or revocation, never
-  after it. Two limits: an account deleted, or the job of a candidate already `HIRED` removed, in the
-  same instant takes none of those locks, so one message can land as it commits.
+  after it. Removing a job locks all its applications in the same order (`closeOpenApplications`),
+  which covers a candidate already `HIRED`. One limit: an account deleted in the same instant takes
+  none of those locks, so one message can land as it commits.
 - After an upheld report the company reads nothing of that job's chats (issue #138): no names, no
-  messages, and the poll returns 404. The layout, the Everyone pane, the thread page and the poll
-  each refuse on their own.
+  messages, no counts, and the poll returns 404. The layout, the Everyone pane, the thread page and
+  the poll each refuse on their own, and the chats list shows the area without its activity. It can
+  start no thread, on that job or on one it removed itself, and gets the same refusal for every
+  candidate. A reply's notification says "A candidate" and never who, because the stored row and the
+  data export outlive what the company may see.
 - Only the company may send `INTERVIEW_DETAILS`, and its messages carry an "Employer · <company>"
   marker, so a candidate cannot pose as the employer.
 - A candidate without a name on file is "Job seeker" in chat (`personName`). Chat never selects an

@@ -16,18 +16,24 @@
   locks, so no message lands after the change that closes it. Candidates keep reading a closed conversation, with the safety warning above it. Re-shortlisting reopens it. Only the
   candidate can undo leaving.
 - **A moderated job's company reads nothing (issue #138):** after an upheld report its inbox, Everyone
-  pane, conversations and poll show no names and no messages.
+  pane, conversations, poll and chats list show no names, messages or counts, and it can start no
+  conversation. Nor can it on a job it removed itself.
 - **The company hears a reply:** a candidate's message notifies the company, at most one unread row
-  per conversation. Notifications open the conversation. A link from before the switch opens the
+  per conversation. The notification does not store who wrote: it would outlive an upheld report or a
+  deleted account. Notifications open the conversation. A link from before the switch opens the
   reader's own conversation, or not found.
 - **No e-mail in chat:** a candidate without a name on file is "Job seeker" in chat. Their e-mail is
   no longer selected, because an intern who only subscribed has not given it to the company.
+- **Removing a job closes its chats in order:** `closeOpenApplications` locks the job's applications
+  by id first, so it cannot deadlock with a message to everyone, and no message reaches a hired
+  candidate after their job is removed.
 - **Removed:** chat seats and every path that kept them in step, the `ChatParticipant` and
   `ChatMessage` models, and `scripts/cleanup-stale-chat-seats.ts`. Their tables stay until deploy 3.
 - **Also:** the data export holds a candidate's conversations with both sides of them, and the
   privacy policy no longer says other candidates see your name in a chat. Migration
-  `20261202140000_chat_threads_catch_up` copies what the old code wrote since deploy 1. Run the step
-  in `docs/OPERATIONS.md`, Private chat threads, once after the deploy is live.
+  `20261202140000_chat_threads_catch_up` copies what the old code wrote since deploy 1. The next
+  release copies what it wrote while this one was building: see `docs/OPERATIONS.md`, Private chat
+  threads. Roll forward only.
 
 ## 2026-12-03 — Private chat threads, deploy 1: the tables
 
