@@ -329,6 +329,8 @@ export async function companyArea(
  * area has no counts and no activity (issue #138).
  */
 export async function companyAreas(companyId: string) {
+  // shortcut: loads every unanswered thread of the company; past about 30,000 the query exceeds
+  // Postgres's bind limit. Count in SQL per area when a company gets near that.
   const live = { candidate: { deletedAt: null } };
   const [areas, unanswered] = await Promise.all([
     db.chatArea.findMany({

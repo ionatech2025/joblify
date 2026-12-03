@@ -42,7 +42,7 @@ curl -H "Authorization: Bearer ${CRON_SECRET}" "${URL}/api/v1/cron/<name>"
 
 **A candidate says they get no emails.** Look up their `users` row. `emailSuppressedAt` set with reason `BOUNCED` means mail to that address bounced: they change the address under Manage account (Clerk), and the Clerk webhook clears the suppression. Their applications page already says so. A complaint switches only the digest off (`digestOptIn = false`); transactional mail still goes out.
 
-**Sentry new P0 in production.** Use Vercel Rolling Releases to roll back to the previous deployment (one click). Then debug in a preview.
+**Sentry new P0 in production.** Use Vercel Rolling Releases to roll back to the previous deployment (one click). Then debug in a preview. Never roll back to a build from before the private chat switch (commit `3566e16`, live 2026-12-03 14:59 UTC): it reads the old shared rooms by frozen seats and would show them to candidates rejected, withdrawn or departed since. Fix forward instead.
 
 **DB query slow.** Neon console → metrics → slow query log. If a `pgvector` similarity query is hot, check that the HNSW index is created. If a `tsv` FTS query is slow, ensure `pg_trgm` gin index exists on `tsv`.
 

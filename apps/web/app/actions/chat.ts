@@ -412,7 +412,6 @@ async function setLeft(threadId: string, left: boolean): Promise<void> {
   } catch (err) {
     if (!(err instanceof Unchanged)) throw err;
   }
-  redirect(`/jobseeker/chats/${id}`);
 }
 
 export async function leaveChat(threadId: string): Promise<void> {

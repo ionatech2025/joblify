@@ -462,8 +462,8 @@ describe('leaving and reopening', () => {
     m.threadUpdateMany.mockResolvedValue({ count: 1 });
   });
 
-  it("marks only the caller's own thread and returns them to it", async () => {
-    await expect(leaveChat(ID)).rejects.toThrow(`REDIRECT /jobseeker/chats/${ID}`);
+  it("marks only the caller's own thread, and leaves the page where it is", async () => {
+    await expect(leaveChat(ID)).resolves.toBeUndefined();
     expect(m.requireRole).toHaveBeenCalledWith('JOB_SEEKER');
     expect(m.threadUpdateMany).toHaveBeenCalledWith({
       where: { id: ID, candidateId: 'seeker1', candidateLeftAt: null },
@@ -477,7 +477,7 @@ describe('leaving and reopening', () => {
   });
 
   it('reopens only a thread the caller left', async () => {
-    await expect(reopenChat(ID)).rejects.toThrow(`REDIRECT /jobseeker/chats/${ID}`);
+    await expect(reopenChat(ID)).resolves.toBeUndefined();
     expect(m.threadUpdateMany).toHaveBeenCalledWith({
       where: { id: ID, candidateId: 'seeker1', candidateLeftAt: { not: null } },
       data: { candidateLeftAt: null },
@@ -486,8 +486,9 @@ describe('leaving and reopening', () => {
 
   it('changes nothing the second time', async () => {
     m.threadUpdateMany.mockResolvedValue({ count: 0 });
-    await expect(leaveChat(ID)).rejects.toThrow('REDIRECT');
-    await expect(reopenChat(ID)).rejects.toThrow('REDIRECT');
+    await expect(leaveChat(ID)).resolves.toBeUndefined();
+    await expect(reopenChat(ID)).resolves.toBeUndefined();
+    expect(m.recordAudit).not.toHaveBeenCalled();
   });
 
   it('is not available to a company', async () => {

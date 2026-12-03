@@ -240,8 +240,9 @@ module, `lib/chat/thread.ts`, owns every chat read, rule and write:
 - The check is made in the transaction that writes the message, after `lockForSend` holds the
   company's profile, the applications (or intern subscriptions) and the threads, in that order. So a
   message may land before a leave, rejection, withdrawal, unsubscribe, removal or revocation, never
-  after it. Removing a job locks all its applications in the same order (`closeOpenApplications`),
-  which covers a candidate already `HIRED`. One limit: an account deleted in the same instant takes
+  after it. Removing a job locks every application of a live account in the same order
+  (`closeOpenApplications`), which covers a candidate already `HIRED` and one being moved back from
+  Rejected. A deleted account's applications are left to the nightly retention run. One limit: an account deleted in the same instant takes
   none of those locks, so one message can land as it commits.
 - After an upheld report the company reads nothing of that job's chats (issue #138): no names, no
   messages, no counts, and the poll returns 404. The layout, the Everyone pane, the thread page and
@@ -315,7 +316,7 @@ admin console or the Neon SQL console.
 
 1. **Detect**: Sentry alert, oncall page, or user report.
 2. **Triage**: severity per [OPERATIONS.md](./OPERATIONS.md) SLOs. P0 = secret leak, ATO, data exposure.
-3. **Contain**: rotate keys, revoke sessions (Clerk dashboard → Sessions → revoke all), roll back a deploy if implicated.
+3. **Contain**: rotate keys, revoke sessions (Clerk dashboard → Sessions → revoke all), roll back a deploy if implicated. Never to a build from before the private chat switch (`3566e16`): that would reopen the shared rooms to candidates rejected or departed since. Fix forward, as [OPERATIONS.md](./OPERATIONS.md) says.
 4. **Investigate**: AuditEvent table, Sentry traces, Vercel Observability.
 5. **Communicate**: 72-hour GDPR breach window if PII exposure is confirmed. Report it to Uganda's Personal Data Protection Office, and email the people affected, without delay. Follow [OPERATIONS.md](./OPERATIONS.md#respond-to-a-personal-data-breach).
 6. **Postmortem**: blameless, what changed, action items, prevention.

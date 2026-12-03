@@ -369,8 +369,20 @@ describe('resolveJobReport', () => {
   });
 
   const pipeline = () => [
-    { id: 'a1', jobPostId: 'job1', jobSeekerId: 'seeker1', status: 'OFFER_EXTENDED' },
-    { id: 'a2', jobPostId: 'job1', jobSeekerId: 'seeker2', status: 'HIRED' },
+    {
+      id: 'a1',
+      jobPostId: 'job1',
+      jobSeekerId: 'seeker1',
+      status: 'OFFER_EXTENDED',
+      jobSeeker: { deletedAt: null },
+    },
+    {
+      id: 'a2',
+      jobPostId: 'job1',
+      jobSeekerId: 'seeker2',
+      status: 'HIRED',
+      jobSeeker: { deletedAt: null },
+    },
   ];
 
   it("closes the removed job's open applications, so no candidate waits on it at Offer", async () => {

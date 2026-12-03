@@ -594,11 +594,26 @@ describe('archiveJob', () => {
   });
 
   it("closes the deleted job's open applications and tells those candidates why", async () => {
+    const live = { deletedAt: null };
     const applications = [
-      { id: 'a1', jobPostId: JOB_ID, jobSeekerId: 'offer', status: 'OFFER_EXTENDED' },
-      { id: 'a2', jobPostId: JOB_ID, jobSeekerId: 'hired', status: 'HIRED' },
-      { id: 'a3', jobPostId: JOB_ID, jobSeekerId: 'new', status: 'SUBMITTED' },
-      { id: 'a4', jobPostId: JOB_ID, jobSeekerId: 'left', status: 'WITHDRAWN' },
+      {
+        id: 'a1',
+        jobPostId: JOB_ID,
+        jobSeekerId: 'offer',
+        status: 'OFFER_EXTENDED',
+        jobSeeker: live,
+      },
+      { id: 'a2', jobPostId: JOB_ID, jobSeekerId: 'hired', status: 'HIRED', jobSeeker: live },
+      { id: 'a3', jobPostId: JOB_ID, jobSeekerId: 'new', status: 'SUBMITTED', jobSeeker: live },
+      { id: 'a4', jobPostId: JOB_ID, jobSeekerId: 'left', status: 'WITHDRAWN', jobSeeker: live },
+      // A deleted account's row is left to retention, which deletes it.
+      {
+        id: 'a5',
+        jobPostId: JOB_ID,
+        jobSeekerId: 'gone',
+        status: 'SUBMITTED',
+        jobSeeker: { deletedAt: new Date('2026-11-01') },
+      },
     ];
     m.appUpdateManyAndReturn.mockImplementation(fakeModel(applications).updateManyAndReturn);
     m.jobFindFirst.mockResolvedValue({ id: JOB_ID, title: 'Rust Engineer', applications });
@@ -610,6 +625,7 @@ describe('archiveJob', () => {
       'HIRED',
       'REJECTED',
       'WITHDRAWN',
+      'SUBMITTED',
     ]);
     const notices = m.txNotifCreateMany.mock.calls.flatMap((c) => c[0].data);
     expect(notices.map((n: { userId: string }) => n.userId)).toEqual(['offer', 'new']);
