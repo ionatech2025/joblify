@@ -42,6 +42,7 @@ const m = vi.hoisted(() => {
     areaCreate: vi.fn(),
     partCreate: vi.fn(),
     partDeleteMany: vi.fn(),
+    threadUpsert: vi.fn(),
     notifCreate: vi.fn(),
     updateTag: vi.fn(),
     redirect: vi.fn((url: string) => {
@@ -81,6 +82,7 @@ vi.mock('@/lib/audit', () => ({
       $queryRaw: m.queryRaw,
       chatArea: { create: m.areaCreate },
       chatParticipant: { create: m.partCreate, deleteMany: m.partDeleteMany },
+      chatThread: { upsert: m.threadUpsert },
       notification: { create: m.notifCreate },
     }),
 }));
@@ -501,9 +503,24 @@ describe('leaveChat', () => {
     });
   });
 
-  it('still returns to the chats list when the seat is already gone', async () => {
+  it('records the departure on their private thread, so it opens closed', async () => {
+    await expect(leaveChat(AREA_ID)).rejects.toThrow('/jobseeker/chats');
+    const { where, create, update } = m.threadUpsert.mock.calls[0]![0];
+    expect(where).toEqual({
+      chatAreaId_candidateId: { chatAreaId: AREA_ID, candidateId: 'seeker1' },
+    });
+    expect(create).toEqual({
+      chatAreaId: AREA_ID,
+      candidateId: 'seeker1',
+      candidateLeftAt: expect.any(Date),
+    });
+    expect(update).toEqual({ candidateLeftAt: expect.any(Date) });
+  });
+
+  it('still returns to the chats list when the seat is already gone, recording nothing', async () => {
     m.partDeleteMany.mockResolvedValue({ count: 0 });
     await expect(leaveChat(AREA_ID)).rejects.toThrow('/jobseeker/chats');
+    expect(m.threadUpsert).not.toHaveBeenCalled();
   });
 
   it('is not available to a company', async () => {
