@@ -376,16 +376,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat sends racing a close (real
     expect(await closing).toHaveLength(2);
   }, 30_000);
 
-  // Retention hard-deletes users at 02:00, and their applications with them. A
-  // removal that also locked those rows could deadlock with it.
-  for (const status of ['REJECTED', 'WITHDRAWN'] as const) {
-    it(`removes a job without waiting on a ${status.toLowerCase()} application that is being deleted`, async () => {
+  // Retention hard-deletes, at 02:00, accounts deleted 30 days before, and their
+  // applications with them. A removal that locked those rows could deadlock with it.
+  for (const status of ['SUBMITTED', 'REJECTED', 'WITHDRAWN'] as const) {
+    it(`removes a job without waiting on a deleted account's ${status.toLowerCase()} application`, async () => {
       const c = await chat();
       const gone: Person = await world.seeker(`Racer${++seq}`);
-      const closedId = await world.apply(c.jobId, gone.id, status);
+      const goneApp = await world.apply(c.jobId, gone.id, status);
+      await db.user.update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
       const release = await hold(
         (tx) =>
-          tx.$queryRaw`SELECT id FROM job_applications WHERE id = ${closedId}::uuid FOR UPDATE`,
+          tx.$queryRaw`SELECT id FROM job_applications WHERE id = ${goneApp}::uuid FOR UPDATE`,
       );
       const closing = db.$transaction((tx) => closeOpenApplications(tx, c.jobId));
       const finished = await settles(closing);
@@ -394,6 +395,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat sends racing a close (real
       expect((await closing).map((a) => a.id)).toEqual([c.applicationId]);
     });
   }
+
+  it('closes a rejected candidate the company moves back while the job is being removed', async () => {
+    const c = await chat();
+    await db.jobApplication.update({
+      where: { id: c.applicationId },
+      data: { status: 'REJECTED' },
+    });
+    const commit = await hold((tx) =>
+      tx.jobApplication.update({ where: { id: c.applicationId }, data: { status: 'SHORTLISTED' } }),
+    );
+    const closing = db.$transaction((tx) => closeOpenApplications(tx, c.jobId));
+    const finished = await settles(closing);
+    await commit();
+    expect(finished).toBe(false);
+    expect((await closing).map((a) => a.id)).toEqual([c.applicationId]);
+    expect(
+      (await db.jobApplication.findUniqueOrThrow({ where: { id: c.applicationId } })).status,
+    ).toBe('REJECTED');
+  });
 
   it('takes 20 sends at once in one thread, from both sides, with none lost', async () => {
     const c = await chat();
