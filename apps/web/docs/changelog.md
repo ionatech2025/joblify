@@ -4,8 +4,10 @@
 
 - **What the old build wrote during the switch:** it served until deploy 2 finished building, so a
   message it took in those minutes was only in the old room. Migration
-  `20261203170000_chat_threads_stragglers` copies those into the private conversations, and gives no
-  copy to a candidate who left, left the process or unsubscribed since. The old rooms are unchanged.
+  `20261203170000_chat_threads_stragglers` copies those into the private conversations. A candidate
+  whose chat is closed now (left, out of the job's process, or not subscribed as an intern) gets no
+  late copy. On a deadlock or lock timeout it retries up to six times instead of failing the deploy.
+  The old rooms are unchanged.
 
 ## 2026-12-03 — Private chat threads, deploy 2: the switch
 

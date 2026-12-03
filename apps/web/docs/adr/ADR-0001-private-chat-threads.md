@@ -32,7 +32,9 @@ revoked. Virtual-intern cohorts become private threads too.
 
 Three deploys: expand (tables, index and `chat_threads_backfill()`, run once), switch (all chat code
 on threads, backfill again), and contract (freeze, final backfill, guarded check, drop the rooms),
-which deletes data and merges only on the owner's word.
+which deletes data and merges only on the owner's word. A small release after the switch copies what
+the old build wrote while the switch deployed, with the seats of candidates closed since set aside
+for that run.
 
 ## Consequences
 
