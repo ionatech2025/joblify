@@ -106,7 +106,8 @@ const ROLLBACK = new Error('rollback');
 const migration = (name: string) =>
   readFileSync(`prisma/migrations/${name}/migration.sql`, 'utf8')
     .replaceAll(/^--.*$/gm, '')
-    .split(';')
+    // One statement each, a DO block's semicolons included in it.
+    .match(/(?:\$\$[\s\S]*?\$\$|[^;])+/g)!
     .filter((sql) => sql.trim());
 const CATCH_UP = migration('20261202140000_chat_threads_catch_up');
 const STRAGGLERS = migration('20261203170000_chat_threads_stragglers');
@@ -475,16 +476,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
         for (const q of sql) await tx.$executeRawUnsafe(q);
       };
       // Seated when the catch-up ran. Then, under the new build, which keeps no
-      // seats: Ben left, and the newcomer is in neither the process nor subscribed.
+      // seats: Ben left, and the newcomer has only what must not count, an
+      // application out of the process, one for another job, a subscription of
+      // another kind, and one to another company.
       await tx.$executeRaw`
         INSERT INTO chat_participants ("chatAreaId", "userId") VALUES
           (${L.roomR}::uuid, ${L.ann}::uuid), (${L.roomR}::uuid, ${L.ben}::uuid),
-          (${L.roomR}::uuid, ${NEWCOMER}::uuid), (${L.roomV}::uuid, ${L.ivy}::uuid),
-          (${L.roomV}::uuid, ${NEWCOMER}::uuid)
+          (${L.roomR}::uuid, ${L.eve}::uuid), (${L.roomR}::uuid, ${NEWCOMER}::uuid),
+          (${L.roomV}::uuid, ${L.ivy}::uuid), (${L.roomV}::uuid, ${NEWCOMER}::uuid)
         ON CONFLICT DO NOTHING`;
       await tx.$executeRaw`
-        INSERT INTO company_subscriptions ("companyId", "jobSeekerId", "profileType")
-        VALUES (${L.acme}::uuid, ${L.ivy}::uuid, 'VIRTUAL_INTERN')
+        UPDATE job_applications SET status = 'HIRED'
+         WHERE "jobPostId" = ${L.jobR}::uuid AND "jobSeekerId" = ${L.eve}::uuid`;
+      await tx.$executeRaw`
+        INSERT INTO resumes (id, "userId", title, "fileBlobUrl", "fileMime", "fileSizeBytes", "updatedAt")
+        VALUES (${NEWCOMER}::uuid, ${NEWCOMER}::uuid, 'cv', 'blob', 'application/pdf', 1, now())`;
+      await tx.$executeRaw`
+        INSERT INTO job_applications ("jobPostId", "jobSeekerId", "resumeId", status, "updatedAt") VALUES
+          (${L.jobR}::uuid, ${NEWCOMER}::uuid, ${NEWCOMER}::uuid, 'VIEWED', now()),
+          (${L.jobX}::uuid, ${NEWCOMER}::uuid, ${NEWCOMER}::uuid, 'SHORTLISTED', now())`;
+      await tx.$executeRaw`
+        INSERT INTO company_subscriptions ("companyId", "jobSeekerId", "profileType") VALUES
+          (${L.acme}::uuid, ${L.ivy}::uuid, 'VIRTUAL_INTERN'),
+          (${L.acme}::uuid, ${NEWCOMER}::uuid, 'EMPLOYABLE'),
+          (${L.globex}::uuid, ${NEWCOMER}::uuid, 'VIRTUAL_INTERN')
         ON CONFLICT DO NOTHING`;
       await pass(CATCH_UP);
       await tx.$executeRaw`
@@ -504,11 +519,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat_threads_backfill() (real S
       const readers = await tx.$queryRaw<{ candidate: string }[]>`
         SELECT t."candidateId" AS candidate
           FROM chat_thread_messages m JOIN chat_threads t ON t.id = m."threadId"
-         WHERE m.body = ${late} ORDER BY t."chatAreaId"`;
+         WHERE m.body = ${late} ORDER BY t."chatAreaId", t."candidateId"`;
       return { readers, before, after: await seats() };
     });
-    // Ann is shortlisted for the job, and Ivy subscribes to the company.
-    expect(readers.map((r) => r.candidate)).toEqual([L.ann, L.ivy]);
+    // Ann is shortlisted and Eve hired for the job, and Ivy subscribes as an intern.
+    expect(readers.map((r) => r.candidate)).toEqual([L.ann, L.eve, L.ivy]);
     // The old rooms keep every seat: dropping them is a separate, approved step.
     expect(after).toEqual(before);
   });
