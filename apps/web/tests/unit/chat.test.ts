@@ -26,6 +26,7 @@ const m = vi.hoisted(() => {
     recordAudit: vi.fn(),
     withAudit: vi.fn(),
     findThread: vi.fn(),
+    lockForSend: vi.fn(),
     companyArea: vi.fn(),
     areaThreads: vi.fn(),
     ensureThread: vi.fn(),
@@ -66,6 +67,7 @@ vi.mock('@/lib/audit', () => ({ withAudit: m.withAudit, recordAudit: m.recordAud
 vi.mock('@/lib/chat/thread', async (original) => ({
   ...(await original<typeof ThreadModule>()),
   findThread: m.findThread,
+  lockForSend: m.lockForSend,
   companyArea: m.companyArea,
   areaThreads: m.areaThreads,
   ensureThread: m.ensureThread,
@@ -370,6 +372,48 @@ describe('sendChatMessage', () => {
       { userId: 's1', threadId: 't1' },
       { userId: 's3', threadId: 't3' },
     ]);
+  });
+
+  it('refuses a message whose thread closed, or was lost, before the locks were held', async () => {
+    m.findThread
+      .mockResolvedValueOnce(thread('COMPANY'))
+      .mockResolvedValueOnce(thread('COMPANY', 'CANDIDATE_LEFT'));
+    expect(await send('hello')).toEqual({ ok: false, error: CLOSED_COPY.CANDIDATE_LEFT.COMPANY });
+    m.findThread.mockResolvedValueOnce(thread('COMPANY')).mockResolvedValueOnce(null);
+    expect(await send('hello')).toMatchObject({ ok: false });
+    m.findThread.mockResolvedValue(thread('CANDIDATE'));
+    m.lockForSend.mockRejectedValueOnce(new m.NotVerified());
+    expect(await send('hello')).toEqual({
+      ok: false,
+      error: CLOSED_COPY.EMPLOYER_UNVERIFIED.CANDIDATE,
+    });
+    expect(m.appendMessage).not.toHaveBeenCalled();
+    expect(m.notifyChatMessage).not.toHaveBeenCalled();
+  });
+
+  it('sends to everyone only where it is still open once the locks are held', async () => {
+    const t = (id: string, closed: string | null = null) => ({
+      id,
+      candidateId: `s-${id}`,
+      closed,
+    });
+    m.companyArea.mockResolvedValue({ ...AREA, moderated: false });
+    m.areaThreads
+      .mockResolvedValueOnce([t('t1'), t('t2')])
+      .mockResolvedValueOnce([t('t1'), t('t2', 'CANDIDATE_LEFT'), t('opened-since')]);
+    const all = () => sendChatMessage({ everyoneIn: 'area1' }, null, messageForm('All'));
+    expect(await all()).toEqual({ ok: true });
+    expect(m.lockForSend.mock.calls[0]!.slice(1)).toEqual([expect.anything(), ['t1', 't2']]);
+    expect(m.appendMessage.mock.calls[0]![1]).toEqual(['t1']);
+    expect(m.notifyChatMessage.mock.calls[0]![0]).toEqual([{ userId: 's-t1', threadId: 't1' }]);
+
+    m.appendMessage.mockClear();
+    m.areaThreads.mockResolvedValueOnce([t('t1')]).mockResolvedValueOnce([t('t1', 'JOB_REMOVED')]);
+    expect(await all()).toMatchObject({ ok: false });
+    m.areaThreads.mockResolvedValue([t('t1')]);
+    m.lockForSend.mockRejectedValueOnce(new m.NotVerified());
+    expect(await all()).toEqual({ ok: false, error: CLOSED_COPY.EMPLOYER_UNVERIFIED.COMPANY });
+    expect(m.appendMessage).not.toHaveBeenCalled();
   });
 
   it('says so when no conversation is open for a message to everyone', async () => {

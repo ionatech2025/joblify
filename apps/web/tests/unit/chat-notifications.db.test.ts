@@ -183,7 +183,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('chat message notifications (rea
   });
 
   it('keeps the message when the notification fails', async () => {
-    const spy = vi.spyOn(db, '$queryRaw').mockRejectedValueOnce(new Error('db down'));
+    // Only the notification's statement: the send's own locks are raw SQL too.
+    const real = db.$queryRaw;
+    const spy = vi.spyOn(db, '$queryRaw').mockImplementation(function (
+      this: typeof db,
+      ...args: Parameters<typeof real>
+    ) {
+      const sql = String(args[0]);
+      if (sql.includes('"notifications"')) throw new Error('db down');
+      return real.apply(this, args);
+    } as typeof real);
     expect(await post(acme, { threadId: samAcme.id }, 'still delivered')).toEqual({ ok: true });
     spy.mockRestore();
     expect(m.warn).toHaveBeenCalled();

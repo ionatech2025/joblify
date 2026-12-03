@@ -54,6 +54,7 @@ a mocked client. Such a suite is named `*.db.test.ts`, runs against a migrated P
 `TEST_DATABASE_URL`, and skips without one, as CI has no database. The chat suites are
 `chat-threads-privacy.db.test.tsx` (every user on every thread, on every surface),
 `chat-threads.db.test.tsx` (opening, closing and leaving through the real actions),
+`chat-races.db.test.ts` (a send against each way a conversation closes, on two connections),
 `chat-notifications.db.test.ts`, and `chat-threads-backfill.db.test.ts` (the migration's SQL). Run
 them before merging a chat change. To run one, point both `DATABASE_URL` and
 `DATABASE_URL_UNPOOLED` at a throwaway database with the extensions from `prisma/schema.prisma`, run

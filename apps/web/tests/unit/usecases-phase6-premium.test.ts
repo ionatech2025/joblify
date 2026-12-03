@@ -92,6 +92,7 @@ vi.mock('@/lib/chat/thread', async (original) => ({
   ...(await original<object>()),
   findThread: m.findThread,
   ensureThread: m.ensureThread,
+  lockForSend: async () => {},
   appendMessage: m.appendMessage,
   notifyChatMessage: async () => [],
 }));

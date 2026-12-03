@@ -1,6 +1,7 @@
 import { Prisma, type ApplicationStatus, type ChatMessageKind } from '@prisma/client';
 import { db } from '@/lib/db';
 import { CHAT_JOIN_STATUSES } from '@/lib/applications/transitions';
+import { lockVerified } from '@/lib/companies/verified';
 import {
   LATEST_MESSAGES_TAKE,
   personName,
@@ -232,9 +233,13 @@ const asParty = (threadId: string, userId: string): Prisma.ChatThreadWhereInput 
 });
 
 /** The thread with its facts, or null when the user is not one of its two parties. */
-export async function findThread(threadId: string, userId: string) {
+export async function findThread(
+  threadId: string,
+  userId: string,
+  client: Prisma.TransactionClient = db,
+) {
   if (!UUID.test(threadId)) return null;
-  const t = await db.chatThread.findFirst({
+  const t = await client.chatThread.findFirst({
     where: asParty(threadId, userId),
     select: threadSelect(threadId),
   });
@@ -303,9 +308,13 @@ export async function ownThreadIn(areaId: string, candidateId: string): Promise<
 }
 
 /** One of the company's areas with what its inbox and Everyone pane need. */
-export async function companyArea(areaId: string, companyId: string) {
+export async function companyArea(
+  areaId: string,
+  companyId: string,
+  client: Prisma.TransactionClient = db,
+) {
   if (!UUID.test(areaId)) return null;
-  const area = await db.chatArea.findFirst({
+  const area = await client.chatArea.findFirst({
     where: { id: areaId, companyId },
     select: AREA_SELECT,
   });
@@ -323,8 +332,11 @@ export type InboxThread = {
 };
 
 /** Every thread in an area whose candidate still has an account, newest activity first. */
-export async function areaThreads(area: AreaRow): Promise<InboxThread[]> {
-  const rows = await db.chatThread.findMany({
+export async function areaThreads(
+  area: AreaRow,
+  client: Prisma.TransactionClient = db,
+): Promise<InboxThread[]> {
+  const rows = await client.chatThread.findMany({
     where: { chatAreaId: area.id, candidate: { deletedAt: null } },
     orderBy: [{ lastMessageAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
     select: {
@@ -517,12 +529,55 @@ export async function ensureThread(
   return { ok: true, created: false, thread: winner };
 }
 
+/**
+ * Holds still, until the transaction ends, what closedReason reads for these
+ * threads of one area: the company's verification, each candidate's application
+ * (or intern subscription), and the threads. A send reads the threads again
+ * after this, so a close either committed first and is seen, or waits. Throws
+ * NotVerified.
+ *
+ * The order is what keeps it clear of a deadlock: profile, then applications,
+ * then threads, as updateApplicantStatus and resolveJobReport take them. Not
+ * the job post: resolveJobReport holds that row while it waits for the profile.
+ * Not FOR SHARE on threads: appendMessage updates them, and two senders holding
+ * a share lock would wait for each other.
+ */
+export async function lockForSend(
+  tx: Prisma.TransactionClient,
+  area: { kind: 'JOB' | 'VIRTUAL_INTERN'; companyId: string },
+  threadIds: string[],
+): Promise<void> {
+  await lockVerified(tx, area.companyId);
+  if (area.kind === 'JOB') {
+    await tx.$queryRaw`
+      SELECT ja.id
+        FROM job_applications ja
+        JOIN chat_areas a ON a."jobPostId" = ja."jobPostId"
+        JOIN chat_threads t ON t."chatAreaId" = a.id AND t."candidateId" = ja."jobSeekerId"
+       WHERE t.id = ANY(${threadIds}::uuid[])
+       ORDER BY ja.id
+         FOR SHARE OF ja`;
+  } else {
+    await tx.$queryRaw`
+      SELECT s.id
+        FROM company_subscriptions s
+        JOIN chat_areas a ON a."companyId" = s."companyId"
+        JOIN chat_threads t ON t."chatAreaId" = a.id AND t."candidateId" = s."jobSeekerId"
+       WHERE t.id = ANY(${threadIds}::uuid[]) AND s."profileType" = 'VIRTUAL_INTERN'
+       ORDER BY s.id
+         FOR SHARE OF s`;
+  }
+  await tx.$queryRaw`
+    SELECT id FROM chat_threads WHERE id = ANY(${threadIds}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
+}
+
 export type ParsedMessage = { kind: ChatMessageKind; body: string; attachmentUrl: string | null };
 
 /**
  * The single writer of thread messages: one row per thread, sharing
  * `broadcastId` when the company sends to several. Moves each thread's sort
- * keys and the area's updatedAt, in the caller's transaction.
+ * keys and the area's updatedAt, in the caller's transaction, which holds
+ * lockForSend and has read the threads again since.
  */
 export async function appendMessage(
   tx: Prisma.TransactionClient,

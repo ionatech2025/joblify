@@ -24,7 +24,10 @@ import {
   companyNameOf,
   ensureThread,
   findThread,
+  lockForSend,
   notifyChatMessage,
+  type ClosedReason,
+  type InboxThread,
   type ParsedMessage,
 } from '@/lib/chat/thread';
 import { personName } from '@/app/components/chat/latest-messages';
@@ -233,6 +236,10 @@ const NO_ACCESS: SendMessageResult = {
   ok: false,
   error: 'You no longer have access to this chat.',
 };
+const NOTHING_OPEN: SendMessageResult = {
+  ok: false,
+  error: 'There is no open conversation to send this to.',
+};
 
 // Post into one thread (either party) or, for the company, to every open
 // thread of an area. Interview details come only from the company, so a
@@ -282,12 +289,30 @@ async function sendToThread(
 ): Promise<SendMessageResult> {
   const t = await findThread(threadId, userId);
   if (!t) return NO_ACCESS;
-  if (t.closed) return { ok: false, error: CLOSED_COPY[t.closed][t.party] };
+  const closed = (reason: ClosedReason): SendMessageResult => ({
+    ok: false,
+    error: CLOSED_COPY[reason][t.party],
+  });
+  if (t.closed) return closed(t.closed);
   if (msg.kind === 'INTERVIEW_DETAILS' && t.party !== 'COMPANY') {
     return { ok: false, error: 'Only the employer can send interview details.' };
   }
 
-  await db.$transaction((tx) => appendMessage(tx, [t.id], userId, msg, null));
+  try {
+    const refused = await db.$transaction(async (tx) => {
+      await lockForSend(tx, t.chatArea, [t.id]);
+      // What was open above may have closed before the locks were held.
+      const now = await findThread(threadId, userId, tx);
+      if (!now) return NO_ACCESS;
+      if (now.closed) return closed(now.closed);
+      await appendMessage(tx, [t.id], userId, msg, null);
+      return null;
+    });
+    if (refused) return refused;
+  } catch (err) {
+    if (err instanceof NotVerified) return closed('EMPLOYER_UNVERIFIED');
+    throw err;
+  }
 
   // Outside the message's transaction: a failure here must not make the sender
   // retry a message that was already posted.
@@ -321,24 +346,35 @@ async function sendToEveryone(
 ): Promise<SendMessageResult> {
   const area = await companyArea(areaId, userId);
   if (!area) return NO_ACCESS;
-  const open = (await areaThreads(area)).filter((t) => t.closed === null);
-  if (open.length === 0) {
-    return { ok: false, error: 'There is no open conversation to send this to.' };
-  }
+  const isOpen = (t: InboxThread) => t.closed === null;
+  const open = (await areaThreads(area)).filter(isOpen).map((t) => t.id);
+  if (open.length === 0) return NOTHING_OPEN;
 
-  await db.$transaction((tx) =>
-    appendMessage(
-      tx,
-      open.map((t) => t.id),
-      userId,
-      msg,
-      randomUUID(),
-    ),
-  );
+  let sent: InboxThread[];
+  try {
+    sent = await db.$transaction(async (tx) => {
+      await lockForSend(tx, area, open);
+      const now = await companyArea(areaId, userId, tx);
+      if (!now) return [];
+      // Only what is locked: a thread opened since waits for the next message.
+      const still = (await areaThreads(now, tx)).filter((t) => isOpen(t) && open.includes(t.id));
+      if (still.length > 0) {
+        const ids = still.map((t) => t.id);
+        await appendMessage(tx, ids, userId, msg, randomUUID());
+      }
+      return still;
+    });
+  } catch (err) {
+    if (err instanceof NotVerified) {
+      return { ok: false, error: CLOSED_COPY.EMPLOYER_UNVERIFIED.COMPANY };
+    }
+    throw err;
+  }
+  if (sent.length === 0) return NOTHING_OPEN;
 
   try {
     const notified = await notifyChatMessage(
-      open.map((t) => ({ userId: t.candidateId, threadId: t.id })),
+      sent.map((t) => ({ userId: t.candidateId, threadId: t.id })),
       area.id,
       `${companyNameOf(area)} posted in “${area.title}”.`,
     );
@@ -348,7 +384,7 @@ async function sendToEveryone(
   }
 
   logger.info(
-    { areaId, senderId: userId, kind: msg.kind, threads: open.length },
+    { areaId, senderId: userId, kind: msg.kind, threads: sent.length },
     'chat broadcast sent',
   );
   return { ok: true };

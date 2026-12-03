@@ -12,8 +12,8 @@
   candidate shortlisted later does not see earlier ones.
 - **Closing is worked out, not written:** one rule (`closedReason`) closes a conversation for a
   deleted account, a revoked employer, a job removed after a report or by its company, a candidate
-  who left, an application out of the chat stages, or an ended subscription. Candidates keep reading
-  a closed conversation, with the safety warning above it. Re-shortlisting reopens it. Only the
+  who left, an application out of the chat stages, or an ended subscription. The send decides it under
+  locks, so no message lands after the change that closes it. Candidates keep reading a closed conversation, with the safety warning above it. Re-shortlisting reopens it. Only the
   candidate can undo leaving.
 - **A moderated job's company reads nothing (issue #138):** after an upheld report its inbox, Everyone
   pane, conversations and poll show no names and no messages.
