@@ -34,7 +34,7 @@
     "seed": "bun run prisma/seed.ts"
   },
   "dependencies": {
-    "@ai-sdk/groq": "^3.0.72",
+    "@ai-sdk/groq": "^4.0.86",
     "@ai-sdk/provider": "^3.0.18",
     "@ai-sdk/react": "^3.0.342",
     "@clerk/clerk-react": "^5.61.10",
