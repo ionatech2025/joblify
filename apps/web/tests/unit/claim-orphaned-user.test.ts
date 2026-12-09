@@ -1,0 +1,83 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const m = vi.hoisted(() => ({
+  getUser: vi.fn(),
+  findFirst: vi.fn(),
+  updateMany: vi.fn(),
+  findUnique: vi.fn(),
+}));
+
+vi.mock('@clerk/nextjs/server', () => ({
+  clerkClient: async () => ({ users: { getUser: m.getUser } }),
+}));
+vi.mock('@/lib/db', () => ({
+  db: { user: { findFirst: m.findFirst, updateMany: m.updateMany, findUnique: m.findUnique } },
+}));
+vi.mock('@/lib/observability/logger', () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+import { claimOrphanedUser } from '@/lib/claim-orphaned-user';
+
+const notFound = () => Object.assign(new Error('Not Found'), { status: 404 });
+const claim = (emailVerified = true) =>
+  claimOrphanedUser({ clerkUserId: 'user_prod', email: 'back@x.com', emailVerified });
+
+describe('claimOrphanedUser', () => {
+  let row: { id: string; clerkUserId: string; email: string; deletedAt: Date | null };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    row = { id: 'u_old', clerkUserId: 'user_dev', email: 'back@x.com', deletedAt: null };
+    m.findFirst.mockImplementation(async () => ({ id: row.id, clerkUserId: row.clerkUserId }));
+    m.getUser.mockRejectedValue(notFound());
+    m.updateMany.mockImplementation(async ({ where, data }) => {
+      if (
+        where.id !== row.id ||
+        where.clerkUserId !== row.clerkUserId ||
+        where.deletedAt !== null
+      ) {
+        return { count: 0 };
+      }
+      Object.assign(row, data);
+      return { count: 1 };
+    });
+    m.findUnique.mockImplementation(async ({ where }) =>
+      where.clerkUserId === row.clerkUserId ? { ...row } : null,
+    );
+  });
+
+  it('relinks a verified email’s row whose old Clerk account is gone from this instance', async () => {
+    await expect(claim()).resolves.toMatchObject({ id: 'u_old', clerkUserId: 'user_prod' });
+    expect(m.getUser).toHaveBeenCalledWith('user_dev');
+    expect(m.updateMany).toHaveBeenCalledWith({
+      where: { id: 'u_old', clerkUserId: 'user_dev', deletedAt: null },
+      data: { clerkUserId: 'user_prod' },
+    });
+  });
+
+  it('claims nothing for an unverified email', async () => {
+    await expect(claim(false)).resolves.toBeNull();
+    expect(row.clerkUserId).toBe('user_dev');
+  });
+
+  it('claims nothing when the old Clerk account still exists here', async () => {
+    m.getUser.mockResolvedValue({ id: 'user_dev' });
+    await expect(claim()).resolves.toBeNull();
+    expect(row.clerkUserId).toBe('user_dev');
+  });
+
+  it('claims nothing when Clerk fails with anything but a 404', async () => {
+    m.getUser.mockRejectedValue(Object.assign(new Error('Too Many Requests'), { status: 429 }));
+    await expect(claim()).resolves.toBeNull();
+    m.getUser.mockRejectedValue(new TypeError('fetch failed'));
+    await expect(claim()).resolves.toBeNull();
+    expect(row.clerkUserId).toBe('user_dev');
+  });
+
+  it('claims nothing when no other active row has the email', async () => {
+    m.findFirst.mockResolvedValue(null);
+    await expect(claim()).resolves.toBeNull();
+    expect(m.updateMany).not.toHaveBeenCalled();
+  });
+});

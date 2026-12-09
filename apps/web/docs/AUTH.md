@@ -27,6 +27,8 @@ Two-way sync:
 - **Clerk → Postgres**: webhook at `/api/v1/webhooks/clerk` handles `user.{created,updated,deleted}` + `organization.*` + `organizationMembership.created`. Idempotent upsert keyed on `clerkUserId`. A `user.updated` whose primary email differs from the mirrored one also clears `emailSuppressedAt`: a bounce suppresses the address, not the person.
 - **Postgres → Clerk** is not done. If you need to write back (e.g. update user metadata), call `clerkClient().users.updateUser(clerkUserId, { ... })` directly. Don't mirror profile data into Clerk — keep Postgres canonical.
 
+When no row exists yet for a signed-in Clerk ID, `currentUser()` creates one from the Clerk profile, so a late or missing webhook does not loop the person back to sign-in. A person who signs up again in another Clerk instance (the dev-to-production switch) gets a new Clerk ID, and their old active row still holds their email, which is unique among active rows. Both paths then call `claimOrphanedUser` (`lib/claim-orphaned-user.ts`). It moves the old row to the new Clerk ID only when the new account's email is verified and the old Clerk ID returns 404 from this instance. If Clerk still has the old account, or the lookup fails for any other reason, it claims nothing. The update matches on the old Clerk ID, so sign-in and the webhook can both run it and end on the same row. Each claim logs a warning with the row ID and both Clerk IDs.
+
 ## Route-group gating
 
 Three layers, by intent:

@@ -149,9 +149,16 @@ created on the prod instance are lost (separate user pool — see below).
   automatically. Pre-launch (demo accounts only) the clean cutover is to
   start empty; if real users ever exist on dev, use Clerk's user import
   (`POST /v1/users` via the prod secret key) first.
-- The Postgres `users` table keys on `clerkUserId` — prod-instance users get
-  new IDs and mirror as new rows; stale dev-mirrored rows can be pruned with
-  the retention/cleanup tooling.
+- **Returning people keep their rows.** The Postgres `users` table keys on
+  `clerkUserId`, and a person who signs up again on prod gets a new ID. Their
+  dev-mirrored row still holds their email, which is unique among active
+  rows, so the first sign-in and the `user.created` webhook relink that row
+  to the new ID (`lib/claim-orphaned-user.ts`). A row is claimed only
+  when the new account's email is verified and the row's old Clerk ID returns
+  404 from the prod instance. If the old ID still exists there, or the Clerk
+  lookup fails, nothing is claimed. Each claim logs `orphaned user claimed by
+  a new clerk id` with the row ID and both Clerk IDs. Rows of people who never
+  return stay as they are; prune them with the retention/cleanup tooling.
 - After cutover, consider pointing the Vercel project's primary domain at
   `<your-domain>` everywhere user-facing (emails, sitemap, JSON-LD pick up
   `NEXT_PUBLIC_SITE_URL` automatically).

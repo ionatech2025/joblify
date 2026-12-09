@@ -5,7 +5,9 @@ const m = vi.hoisted(() => ({
   upsert: vi.fn(),
   updateMany: vi.fn(),
   findUnique: vi.fn(),
+  findFirst: vi.fn(),
   jobUpdateMany: vi.fn(),
+  getUser: vi.fn(),
 }));
 
 // A class, not vi.fn(() => …): Vitest >= 4 only honours `new` on function/class
@@ -17,9 +19,17 @@ vi.mock('svix', () => ({
 }));
 vi.mock('@/lib/db', () => ({
   db: {
-    user: { upsert: m.upsert, updateMany: m.updateMany, findUnique: m.findUnique },
+    user: {
+      upsert: m.upsert,
+      updateMany: m.updateMany,
+      findUnique: m.findUnique,
+      findFirst: m.findFirst,
+    },
     jobPost: { updateMany: m.jobUpdateMany },
   },
+}));
+vi.mock('@clerk/nextjs/server', () => ({
+  clerkClient: async () => ({ users: { getUser: m.getUser } }),
 }));
 vi.mock('@/lib/observability/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -54,6 +64,7 @@ describe('clerk webhook', () => {
     process.env.CLERK_WEBHOOK_SECRET = 'whsec_test';
     m.upsert.mockResolvedValue({});
     m.updateMany.mockResolvedValue({ count: 1 });
+    m.findFirst.mockResolvedValue(null);
   });
 
   describe('user.created / user.updated', () => {
@@ -153,6 +164,62 @@ describe('clerk webhook', () => {
           emailSuppressedAt: BOUNCED_AT,
           emailSuppressionReason: 'BOUNCED',
         });
+      });
+    });
+
+    describe('a person returning from another Clerk instance', () => {
+      // Their old row still holds the email; creating a row for the new Clerk
+      // ID collides with the active-email unique index.
+      let row: Record<string, unknown>;
+
+      beforeEach(() => {
+        row = { id: 'u_old', clerkUserId: 'user_dev', email: 'back@x.com', deletedAt: null };
+        m.findUnique.mockImplementation(async ({ where }) =>
+          where.clerkUserId === row.clerkUserId ? { ...row } : null,
+        );
+        m.findFirst.mockImplementation(async ({ where }) =>
+          where.email === row.email ? { id: row.id, clerkUserId: row.clerkUserId } : null,
+        );
+        m.getUser.mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404 }));
+        m.updateMany.mockImplementation(async ({ where, data }) => {
+          if (where.clerkUserId !== row.clerkUserId) return { count: 0 };
+          Object.assign(row, data);
+          return { count: 1 };
+        });
+        m.upsert.mockImplementation(async ({ where, update }) => {
+          if (where.clerkUserId !== row.clerkUserId) {
+            throw new Error('Unique constraint failed on the fields: (`email`)');
+          }
+          return Object.assign(row, update);
+        });
+      });
+
+      const signedUpAgain = (status: 'verified' | 'unverified') =>
+        m.verify.mockReturnValue({
+          type: 'user.created',
+          data: {
+            id: 'user_prod',
+            primary_email_address_id: 'ea1',
+            email_addresses: [
+              {
+                ...emailAddress('ea1', 'back@x.com'),
+                verification: { status, strategy: 'email_code' },
+              },
+            ],
+            first_name: 'Ada',
+          },
+        });
+
+      it('relinks their old row to the new Clerk ID when the email is verified', async () => {
+        signedUpAgain('verified');
+        expect((await POST(req())).status).toBe(200);
+        expect(row).toMatchObject({ id: 'u_old', clerkUserId: 'user_prod', firstName: 'Ada' });
+      });
+
+      it('leaves their old row alone when the email is unverified', async () => {
+        signedUpAgain('unverified');
+        await POST(req());
+        expect(row.clerkUserId).toBe('user_dev');
       });
     });
 

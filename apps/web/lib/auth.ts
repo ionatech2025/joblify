@@ -2,6 +2,7 @@ import { cache } from 'react';
 import { auth as clerkAuth, currentUser as clerkCurrentUser } from '@clerk/nextjs/server';
 import type { User, UserType, PlanTier } from '@prisma/client';
 import { db } from './db';
+import { claimOrphanedUser } from './claim-orphaned-user';
 
 // Auth helpers. `currentUser()` is the canonical way to fetch the local user
 // from inside Server Components / Server Actions / Route Handlers.
@@ -39,7 +40,8 @@ export const currentUser = cache(async function currentUser(): Promise<AuthConte
 
 async function provisionFromClerk(clerkUserId: string): Promise<AuthContext | null> {
   const cu = await clerkCurrentUser();
-  const email = cu?.primaryEmailAddress?.emailAddress ?? cu?.emailAddresses?.[0]?.emailAddress;
+  const address = cu?.primaryEmailAddress ?? cu?.emailAddresses?.[0];
+  const email = address?.emailAddress;
   if (!cu || !email) return null;
 
   try {
@@ -53,8 +55,14 @@ async function provisionFromClerk(clerkUserId: string): Promise<AuthContext | nu
       },
     });
   } catch {
-    // Lost a race with the webhook (or the email is already mirrored) — re-read.
-    const user = await db.user.findUnique({ where: { clerkUserId } });
+    // Lost a race with the webhook, or the email is on this person's row from
+    // another Clerk instance: claim that row, else re-read.
+    const user =
+      (await claimOrphanedUser({
+        clerkUserId,
+        email,
+        emailVerified: address?.verification?.status === 'verified',
+      })) ?? (await db.user.findUnique({ where: { clerkUserId } }));
     return user && !user.deletedAt ? user : null;
   }
 }
