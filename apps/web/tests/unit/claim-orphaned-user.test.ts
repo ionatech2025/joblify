@@ -19,7 +19,9 @@ vi.mock('@/lib/observability/logger', () => ({
 
 import { claimOrphanedUser } from '@/lib/claim-orphaned-user';
 
-const notFound = () => Object.assign(new Error('Not Found'), { status: 404 });
+// The shape of the backend SDK's ClerkAPIResponseError for a deleted user.
+const notFound = (errors: { code: string }[] = [{ code: 'resource_not_found' }]) =>
+  Object.assign(new Error('Not Found'), { status: 404, errors });
 const claim = (emailVerified = true) =>
   claimOrphanedUser({ clerkUserId: 'user_prod', email: 'back@x.com', emailVerified });
 
@@ -88,6 +90,15 @@ describe('claimOrphanedUser', () => {
     m.getUser.mockRejectedValue(Object.assign(new Error('Too Many Requests'), { status: 429 }));
     await expect(claim()).resolves.toBeNull();
     m.getUser.mockRejectedValue(new TypeError('fetch failed'));
+    await expect(claim()).resolves.toBeNull();
+    expect(row.clerkUserId).toBe('user_dev');
+  });
+
+  it.each([
+    ['a gateway page with no Clerk errors', []],
+    ['an unknown route', [{ code: 'route_not_found' }]],
+  ])('claims nothing for a 404 from %s', async (_, errors) => {
+    m.getUser.mockRejectedValue(notFound(errors));
     await expect(claim()).resolves.toBeNull();
     expect(row.clerkUserId).toBe('user_dev');
   });

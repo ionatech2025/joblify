@@ -15,7 +15,12 @@ const m = vi.hoisted(() => {
   return {
     signedIn: { clerkUserId: '', email: '' },
     // Every old Clerk ID here is from another instance, so this one has none.
-    getUser: vi.fn().mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404 })),
+    getUser: vi.fn().mockRejectedValue(
+      Object.assign(new Error('Not Found'), {
+        status: 404,
+        errors: [{ code: 'resource_not_found' }],
+      }),
+    ),
   };
 });
 

@@ -92,7 +92,12 @@ describe('currentUser for a person returning from another Clerk instance', () =>
     m.userFindFirst.mockImplementation(async ({ where }) =>
       where.email === row.email ? { id: row.id, clerkUserId: row.clerkUserId } : null,
     );
-    m.getUser.mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404 }));
+    m.getUser.mockRejectedValue(
+      Object.assign(new Error('Not Found'), {
+        status: 404,
+        errors: [{ code: 'resource_not_found' }],
+      }),
+    );
     m.userUpdateMany.mockImplementation(async ({ where, data }) => {
       if (where.clerkUserId !== row.clerkUserId) return { count: 0 };
       Object.assign(row, data);

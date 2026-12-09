@@ -36,7 +36,10 @@ export async function claimOrphanedUser(input: {
     // the row is still that account's, not this one's.
     return null;
   } catch (err) {
-    if ((err as { status?: unknown } | null)?.status !== 404) {
+    // A gateway page or an unknown route is a 404 too; only Clerk's
+    // resource_not_found says the old account is gone.
+    const e = err as { status?: unknown; errors?: { code?: unknown }[] } | null;
+    if (e?.status !== 404 || !e.errors?.some((x) => x.code === 'resource_not_found')) {
       logger.error({ err, userId: row.id }, 'orphaned user claim: clerk lookup failed');
       return null;
     }
