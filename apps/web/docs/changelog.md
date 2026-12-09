@@ -8,9 +8,14 @@
   pages sent them back to sign-in. The webhook upsert failed the same way.
 - **Fix:** the first sign-in and the `user.created`/`user.updated` webhook relink that row to the new
   Clerk ID (`lib/claim-orphaned-user.ts`), so the person keeps their profile, applications and
-  chats. It claims only for a verified email whose old Clerk ID returns 404 from the current
-  instance, and claims nothing if Clerk still has the old account or the lookup fails. Each claim
-  logs a warning with the row ID and both Clerk IDs.
+  chats. It claims only for a verified email whose old Clerk ID gets a 404 with the
+  `resource_not_found` code from the current instance. It claims nothing if Clerk still has the old
+  account, answers with any other 404, or the lookup fails. Each claim logs a warning with the row
+  ID and both Clerk IDs.
+- **Time-boxed, Production only:** the claim runs only until the ISO date-time in
+  `CLERK_ORPHAN_CLAIM_UNTIL`, and an unset, unparseable or past value turns it off. Only Production
+  sets it, because previews keep the dev Clerk keys but share the production database. A preview
+  sign-in would otherwise move a production row to a dev ID. See ADR-0002.
 
 ## 2026-12-09 — The CSP follows the Clerk key
 
