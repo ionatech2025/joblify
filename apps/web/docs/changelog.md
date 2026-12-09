@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-09 — The CSP follows the Clerk key
+
+- **Clerk's origin comes from the publishable key:** the enforced and Report-Only CSPs allow the
+  dev wildcard `https://*.clerk.accounts.dev` plus the frontend API origin decoded from
+  `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, in `script-src`, `connect-src` and `frame-src`. Switching
+  production to the `pk_live` key for joblify.work and rebuilding allows `https://clerk.joblify.work`
+  with no edit. Before, the origin was a manual edit, and a key switch without it would have
+  blocked clerk-js and broken sign-in. With today's `pk_test` key the policy is unchanged.
+
 ## 2026-12-09 — Sign-in and sign-up load again
 
 - **Broken since #133 (deployed 2026-12-02):** `/sign-in` and `/sign-up` showed "could not load"
