@@ -103,11 +103,14 @@ printf '%s' 'https://<your-domain>' | vercel env add NEXT_PUBLIC_SITE_URL produc
 
 ## 6. CSP allow-list
 
-`apps/web/next.config.ts` enforces a CSP that allows the **dev** domain
-(`https://*.clerk.accounts.dev`). Production serves Clerk from your own
-subdomain — add `https://clerk.<your-domain>` to **`script-src`**,
-**`connect-src`**, and **`frame-src`** (keep the accounts.dev entries so
-preview deploys keep working). `img.clerk.com` is already allowed.
+Nothing to edit. `apps/web/next.config.ts` allows the **dev** domain
+(`https://*.clerk.accounts.dev`) plus the frontend API origin decoded from
+`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` (`lib/clerk-origin.ts`) in **`script-src`**,
+**`connect-src`** and **`frame-src`**. Setting the `pk_live` key in step 5 and
+rebuilding in step 7 adds `https://clerk.<your-domain>` to the policy; previews
+on `pk_test` keep only the dev wildcard. The headers are fixed at build time, so
+a key change needs a new build. `img.clerk.com` is already allowed.
+`tests/unit/csp-clerk-origin.test.ts` covers this.
 
 ## 7. Deploy
 

@@ -48,8 +48,8 @@ real traffic.
    search-only key), `EMAIL_UNSUBSCRIBE_SECRET`, `EMAIL_POSTAL_ADDRESS`, `HEALTH_TOKEN`, the
    `NEXT_PUBLIC_*_EMAIL` / controller / region values. `reportCriticalEnv` prints one `[config]` line per
    missing item in production.
-4. **Clerk production instance** (still on development keys — see §0b). Add the `clerk.<domain>` origin
-   to the CSP `script/connect/frame-src` at the same time.
+4. **Clerk production instance** (still on development keys — see §0b). The CSP picks up the
+   `clerk.<domain>` origin from the `pk_live` key on the next build; no edit needed.
 5. **Database region ↔ function region.** The configured Neon host is `us-east-1`; docs previously said
    EU. Pick deliberately, co-locate, then publish via `NEXT_PUBLIC_REGION_*`.
 6. **Per-preview Neon branches** (Neon integration setting). Until then previews no longer migrate,
@@ -143,9 +143,9 @@ Still to add (Production scope):
 The live console shows _"Clerk has been loaded with development keys"_, and the OAuth
 callback logs six `postMessage` origin mismatches — the frontend API is
 `*.clerk.accounts.dev` while the app is served from `joblify-tau.vercel.app`. Development
-instances carry strict usage limits. See [CLERK-PRODUCTION.md](../../docs/CLERK-PRODUCTION.md);
-remember to add the production `clerk.<domain>` to `script-src`/`connect-src`/`frame-src`
-in `next.config.ts` at the same time.
+instances carry strict usage limits. See [CLERK-PRODUCTION.md](../../docs/CLERK-PRODUCTION.md).
+The CSP in `next.config.ts` adds the production `clerk.<domain>` to `script-src`/`connect-src`/
+`frame-src` from the publishable key, so it follows the key switch on the next build.
 
 **Measured on the live site, 2026-10-10 (Lighthouse 13.5, mobile preset, 14 runs).** This is
 now the single largest item on the performance and Best Practices scores, not a licensing

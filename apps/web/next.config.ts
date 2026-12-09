@@ -2,6 +2,7 @@ import type { NextConfig } from 'next';
 import { withSentryConfig } from '@sentry/nextjs';
 import { withBotId } from 'botid/next/config';
 import { HTML_LIMITED_BOTS } from './lib/seo/html-limited-bots';
+import { clerkFrontendOrigin } from './lib/clerk-origin';
 
 /**
  * Content Security Policy.
@@ -33,13 +34,20 @@ import { HTML_LIMITED_BOTS } from './lib/seo/html-limited-bots';
  *     turns "we should tighten this" into a list of the exact inline scripts
  *     that would break — the same Report-Only shakedown this policy went
  *     through before it was first enforced.
- *
- * When moving to a Clerk production instance, add its domain
- * (clerk.<your-domain>) to script/connect/frame-src.
  */
 const IMG_HOSTS =
   'https://*.public.blob.vercel-storage.com https://cdn.pixabay.com https://img.clerk.com';
-const CLERK = 'https://*.clerk.accounts.dev';
+
+// Clerk's frontend API: every development instance, plus the origin the
+// publishable key names. A production instance serves it from its own domain
+// (clerk.<your-domain>), so switching to its pk_live key and rebuilding allows
+// that origin with no edit here, and previews on pk_test keep the dev wildcard.
+const CLERK_DEV = 'https://*.clerk.accounts.dev';
+const clerkOrigin = clerkFrontendOrigin();
+const CLERK =
+  clerkOrigin && !clerkOrigin.endsWith('.clerk.accounts.dev')
+    ? `${CLERK_DEV} ${clerkOrigin}`
+    : CLERK_DEV;
 
 const cspDirectives = (scriptSrc: string): string[] => [
   "default-src 'self'",
