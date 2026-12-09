@@ -91,6 +91,7 @@ describe('currentUser for a person returning from another Clerk instance', () =>
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv('CLERK_ORPHAN_CLAIM_UNTIL', '2999-01-01T00:00:00Z');
+    vi.stubEnv('CLERK_SECRET_KEY', 'sk_live_placeholder');
     row = { id: 'u_old', clerkUserId: 'user_dev', email: 'back@x.com', deletedAt: null };
     m.auth.mockResolvedValue({ userId: 'user_prod' });
     m.userFindUnique.mockImplementation(async ({ where }) =>

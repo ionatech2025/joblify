@@ -20,8 +20,12 @@ export async function claimOrphanedUser(input: {
 }): Promise<User | null> {
   // Previews share production's database but sign in on the dev instance, so
   // only Production sets the window, and the claim ends when it passes.
+  // A secret key that is not live shuts it: that is not the production instance.
   const until = process.env.CLERK_ORPHAN_CLAIM_UNTIL ?? '';
-  const windowOpen = /^\d{4}-\d{2}-\d{2}T/.test(until) && Date.parse(until) > Date.now();
+  const windowOpen =
+    /^\d{4}-\d{2}-\d{2}T/.test(until) &&
+    Date.parse(until) > Date.now() &&
+    (process.env.CLERK_SECRET_KEY ?? '').startsWith('sk_live_');
   if (!windowOpen || !input.emailVerified) return null;
 
   const row = await db.user.findFirst({

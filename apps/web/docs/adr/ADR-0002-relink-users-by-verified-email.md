@@ -32,11 +32,12 @@ change, every existing account is locked out at the switch.
 `provisionFromClerk` after the create fails, and in the Clerk webhook when no row is mirrored for the
 new ID. It moves the active row with that email to the new Clerk ID only when:
 
-1. `CLERK_ORPHAN_CLAIM_UNTIL` holds an ISO date-time that has not passed yet. An unset, empty,
-   unparseable or past value turns the claim off. Only the Production environment sets it. Previews
-   keep the development Clerk keys but share the production database, so a preview sign-in would
-   otherwise move a production row to a development ID, and the next production sign-in would move
-   it back.
+1. `CLERK_ORPHAN_CLAIM_UNTIL` holds an ISO date-time that has not passed yet, and
+   `CLERK_SECRET_KEY` is a live key (`sk_live_`), so a test or missing key claims nothing. An unset,
+   empty, unparseable or past value turns the claim off. Only the Production environment sets the
+   window. Previews keep the development Clerk keys but share the production database, so a
+   preview sign-in would otherwise move a production row to a development ID, and the next
+   production sign-in would move it back.
 2. The address it mirrors is verified in Clerk.
 3. Clerk answers the lookup of the row's old Clerk ID with status 404 and an error whose code is
    `resource_not_found`. A live old account (an email change the webhook missed, say) claims

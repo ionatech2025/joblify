@@ -12,6 +12,7 @@ const m = vi.hoisted(() => {
     process.env.DATABASE_URL_UNPOOLED = url;
   }
   process.env.CLERK_ORPHAN_CLAIM_UNTIL = '2999-01-01T00:00:00Z';
+  process.env.CLERK_SECRET_KEY = 'sk_live_placeholder';
   return {
     signedIn: { clerkUserId: '', email: '' },
     // Every old Clerk ID here is from another instance, so this one has none.

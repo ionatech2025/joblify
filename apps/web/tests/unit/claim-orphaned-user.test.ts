@@ -31,6 +31,7 @@ describe('claimOrphanedUser', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv('CLERK_ORPHAN_CLAIM_UNTIL', '2999-01-01T00:00:00Z');
+    vi.stubEnv('CLERK_SECRET_KEY', 'sk_live_placeholder');
     row = { id: 'u_old', clerkUserId: 'user_dev', email: 'back@x.com', deletedAt: null };
     m.findFirst.mockImplementation(async () => ({ id: row.id, clerkUserId: row.clerkUserId }));
     m.getUser.mockRejectedValue(notFound());
@@ -68,10 +69,21 @@ describe('claimOrphanedUser', () => {
     ['empty', ''],
     ['unparseable', 'next month'],
     ['not an ISO date-time', '12/31/2999'],
+    ['ISO-shaped but invalid', '2027-13-45T00:00:00Z'],
     ['in the past', '2000-01-01T00:00:00Z'],
   ])('claims nothing when the claim window is %s', async (_, until) => {
     vi.stubEnv('CLERK_ORPHAN_CLAIM_UNTIL', until);
     await expect(claim()).resolves.toBeNull();
+    expect(row.clerkUserId).toBe('user_dev');
+  });
+
+  it.each([
+    ['a test key', 'sk_test_placeholder'],
+    ['unset', undefined],
+  ])('claims nothing inside the window when the Clerk secret key is %s', async (_, key) => {
+    vi.stubEnv('CLERK_SECRET_KEY', key);
+    await expect(claim()).resolves.toBeNull();
+    expect(m.getUser).not.toHaveBeenCalled();
     expect(row.clerkUserId).toBe('user_dev');
   });
 
