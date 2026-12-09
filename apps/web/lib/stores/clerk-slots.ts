@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { ComponentProps } from 'react';
 // Type-only: erased at build time. The values are imported by clerk-runtime.tsx
 // and by nothing on the first-load path.
-import type { SignIn, SignUp, UserButton } from '@clerk/nextjs';
+import type { SignIn, SignUp, UserButton } from '@clerk/clerk-react';
 
 // Registry behind <ClerkSlot> / <ClerkHost>. See clerk-host.tsx for the design;
 // this is only the state.

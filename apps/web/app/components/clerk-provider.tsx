@@ -67,9 +67,10 @@ const CLERK_ELEMENTS = {
 const APPEARANCE_LIGHT = { variables: CLERK_LIGHT, elements: CLERK_ELEMENTS };
 const APPEARANCE_DARK = { variables: CLERK_DARK, elements: CLERK_ELEMENTS };
 
-// The Clerk context, built directly on @clerk/clerk-react — the library
-// @clerk/nextjs re-exports every component and hook from, so <UserButton>,
-// <SignIn> etc. all consume this provider's context.
+// The Clerk context, built directly on @clerk/clerk-react. Every component and
+// hook that reads it must be imported from '@clerk/clerk-react' too, not from
+// '@clerk/nextjs': that package re-exports them from its own dependency, which
+// can resolve to a second copy with a separate context (it did, after #133).
 //
 // It is mounted by clerk-runtime.tsx, which clerk-host.tsx loads on demand —
 // not around the tree. Pages with no Clerk widget never construct it, so they

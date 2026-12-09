@@ -2,8 +2,11 @@
 
 import { Suspense, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { SignIn, SignUp, UserButton } from '@clerk/nextjs';
-import { ClerkFailed, useAuth } from '@clerk/clerk-react';
+// The widgets come from the provider's own package. @clerk/nextjs re-exports
+// them from its own @clerk/clerk-react, and once a version bump left it a
+// separate copy, each copy's context was empty to the other: SignIn threw
+// "useSession can only be used within <ClerkProvider />" (#133).
+import { ClerkFailed, SignIn, SignUp, UserButton, useAuth } from '@clerk/clerk-react';
 import { useClerkSlots, type ClerkSlotEntry } from '@/lib/stores/clerk-slots';
 import { clearDraftsOnSignOut } from '@/lib/stores/clear-drafts';
 import { ClerkClientProvider } from './clerk-provider';

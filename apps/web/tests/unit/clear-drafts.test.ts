@@ -23,14 +23,12 @@ afterEach(() => {
   delete (window as { Clerk?: unknown }).Clerk;
 });
 
-vi.mock('@clerk/nextjs', () => ({
-  SignIn: () => null,
-  SignUp: () => null,
-  UserButton: () => null,
-}));
 vi.mock('@clerk/clerk-react', () => ({
   useAuth: () => ({ isLoaded: true }),
   ClerkFailed: () => null,
+  SignIn: () => null,
+  SignUp: () => null,
+  UserButton: () => null,
 }));
 vi.mock('@/app/components/clerk-provider', () => ({
   ClerkClientProvider: ({ children }: { children: unknown }) => children,
