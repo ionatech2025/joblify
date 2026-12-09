@@ -18,6 +18,14 @@ test.describe('Joblify critical paths', () => {
   test('home renders the marketing surface', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: /find your next role/i })).toBeVisible();
+    // The root layout's './' canonical resolved to /index on this route.
+    const canonical = await page.locator('link[rel="canonical"]').first().getAttribute('href');
+    expect(new URL(canonical ?? '').pathname).toBe('/');
+    const ld = await page.locator('script[type="application/ld+json"]').first().textContent();
+    const types = (JSON.parse(ld ?? '{}')['@graph'] ?? []).map(
+      (n: { '@type': string }) => n['@type'],
+    );
+    expect(types).toEqual(['WebSite', 'Organization']);
   });
 
   test('jobs search page loads', async ({ page }) => {
