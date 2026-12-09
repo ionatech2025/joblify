@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   getUser: vi.fn(),
@@ -28,6 +28,7 @@ describe('claimOrphanedUser', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('CLERK_ORPHAN_CLAIM_UNTIL', '2999-01-01T00:00:00Z');
     row = { id: 'u_old', clerkUserId: 'user_dev', email: 'back@x.com', deletedAt: null };
     m.findFirst.mockImplementation(async () => ({ id: row.id, clerkUserId: row.clerkUserId }));
     m.getUser.mockRejectedValue(notFound());
@@ -47,6 +48,10 @@ describe('claimOrphanedUser', () => {
     );
   });
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('relinks a verified email’s row whose old Clerk account is gone from this instance', async () => {
     await expect(claim()).resolves.toMatchObject({ id: 'u_old', clerkUserId: 'user_prod' });
     expect(m.getUser).toHaveBeenCalledWith('user_dev');
@@ -54,6 +59,18 @@ describe('claimOrphanedUser', () => {
       where: { id: 'u_old', clerkUserId: 'user_dev', deletedAt: null },
       data: { clerkUserId: 'user_prod' },
     });
+  });
+
+  it.each([
+    ['unset', undefined],
+    ['empty', ''],
+    ['unparseable', 'next month'],
+    ['not an ISO date-time', '12/31/2999'],
+    ['in the past', '2000-01-01T00:00:00Z'],
+  ])('claims nothing when the claim window is %s', async (_, until) => {
+    vi.stubEnv('CLERK_ORPHAN_CLAIM_UNTIL', until);
+    await expect(claim()).resolves.toBeNull();
+    expect(row.clerkUserId).toBe('user_dev');
   });
 
   it('claims nothing for an unverified email', async () => {

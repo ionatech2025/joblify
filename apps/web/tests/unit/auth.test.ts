@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -82,6 +82,7 @@ describe('currentUser for a person returning from another Clerk instance', () =>
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('CLERK_ORPHAN_CLAIM_UNTIL', '2999-01-01T00:00:00Z');
     row = { id: 'u_old', clerkUserId: 'user_dev', email: 'back@x.com', deletedAt: null };
     m.auth.mockResolvedValue({ userId: 'user_prod' });
     m.userFindUnique.mockImplementation(async ({ where }) =>
@@ -97,6 +98,10 @@ describe('currentUser for a person returning from another Clerk instance', () =>
       Object.assign(row, data);
       return { count: 1 };
     });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it('gets their old row back, linked to the new Clerk ID', async () => {

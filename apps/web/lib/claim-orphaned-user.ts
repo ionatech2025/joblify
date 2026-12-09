@@ -9,15 +9,20 @@ import { logger } from '@/lib/observability/logger';
  * ID). Their old active row still holds the email, and the partial unique
  * index on active emails would otherwise refuse every new row for them.
  *
- * Claims only when the email is verified and the row's Clerk ID no longer
- * exists in this instance. Returns the claimed row, or null.
+ * Claims only before CLERK_ORPHAN_CLAIM_UNTIL (an ISO date-time), when the
+ * email is verified and the row's Clerk ID no longer exists in this instance.
+ * Returns the claimed row, or null.
  */
 export async function claimOrphanedUser(input: {
   clerkUserId: string;
   email: string;
   emailVerified: boolean;
 }): Promise<User | null> {
-  if (!input.emailVerified) return null;
+  // Previews share production's database but sign in on the dev instance, so
+  // only Production sets the window, and the claim ends when it passes.
+  const until = process.env.CLERK_ORPHAN_CLAIM_UNTIL ?? '';
+  const windowOpen = /^\d{4}-\d{2}-\d{2}T/.test(until) && Date.parse(until) > Date.now();
+  if (!windowOpen || !input.emailVerified) return null;
 
   const row = await db.user.findFirst({
     where: { email: input.email, deletedAt: null, NOT: { clerkUserId: input.clerkUserId } },
