@@ -371,6 +371,7 @@ const cases: Case[] = [
     run: async (user) => {
       await user.type(screen.getByRole('textbox', { name: 'Title' }), 'Backend Engineer');
       await user.type(screen.getByRole('textbox', { name: 'Description' }), 'x'.repeat(60));
+      await user.type(screen.getByRole('textbox', { name: 'Country' }), 'UG');
       await user.click(screen.getByRole('button', { name: 'Post job' }));
     },
   },

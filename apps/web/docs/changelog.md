@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-09 — Job posts need a country
+
+- **Country is required when posting or editing a job:** Google's JobPosting rules say the location
+  "must include the `addressCountry` property", and the free-text Location cannot supply it. None of
+  the three live jobs had one, so none qualified for Google for Jobs.
+- **Older posts are not locked out:** an expired post may still be closed or extended. Filling in a
+  country it never had does not count as editing its frozen details. Changing a country it already
+  has still does.
+- **The post-a-job e2e spec deletes its job:** it runs against the shared database, and every run
+  left an `E2E Engineer <timestamp>` posting on the public board and in the sitemap.
+
 ## 2026-12-09 — Returning people keep their accounts on production Clerk
 
 - **Sign-in no longer loops for returning people:** the production Clerk instance gives everyone who
@@ -37,6 +48,7 @@
 - **Fix:** `clerk-runtime.tsx` imports the widgets from `@clerk/clerk-react`, the provider's own
   package, so a version split cannot separate them again. `tests/unit/clerk-boundary.test.ts`
   fails if the runtime or provider imports values from `@clerk/nextjs`.
+
 ## 2026-12-04 — Job removal races
 
 - **A removed job keeps its candidates closed:** a company moving a rejected candidate back to

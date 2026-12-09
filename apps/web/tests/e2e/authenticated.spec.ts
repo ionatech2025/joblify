@@ -112,6 +112,7 @@ test.describe('company (authenticated)', () => {
     await page
       .locator('textarea[name="description"]:visible')
       .fill('A test role created by the e2e suite. '.repeat(5));
+    await page.locator('input[name="locationCountry"]:visible').fill('UG');
     // The Server Action commits the job before the client soft-navigates to the
     // edit page; wait for that POST to resolve, then assert the published role on
     // the jobs list (the in-app redirect is a soft nav and unreliable against the
@@ -124,6 +125,18 @@ test.describe('company (authenticated)', () => {
     ]);
     await page.goto('/company/jobs');
     await expect(page.getByText(title).first()).toBeVisible({ timeout: 15_000 });
+
+    // Delete it again: this runs against the shared database, and a test job
+    // left PUBLISHED shows on the public board and in Google as a fake posting.
+    const editHref = await page
+      .getByRole('row')
+      .filter({ hasText: title })
+      .getByRole('link', { name: 'Edit' })
+      .getAttribute('href');
+    await page.goto(editHref ?? '');
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(page.getByText('Job post deleted')).toBeVisible({ timeout: 15_000 });
   });
 });
 
