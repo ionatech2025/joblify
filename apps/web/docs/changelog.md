@@ -13,8 +13,8 @@
   account, answers with any other 404, or the lookup fails. Each claim logs a warning with the row
   ID and both Clerk IDs.
 - **Time-boxed, Production only:** the claim runs only until the ISO date-time in
-  `CLERK_ORPHAN_CLAIM_UNTIL`, and an unset, unparseable or past value turns it off. Only Production
-  sets it, because previews keep the dev Clerk keys but share the production database. A preview
+  `CLERK_ORPHAN_CLAIM_UNTIL`, and an unset, unparseable or past value turns it off. It also stays off
+  unless `CLERK_SECRET_KEY` is a live (`sk_live_`) key. Only Production sets it, because previews keep the dev Clerk keys but share the production database. A preview
   sign-in would otherwise move a production row to a dev ID. See ADR-0002.
 
 ## 2026-12-09 — The CSP follows the Clerk key

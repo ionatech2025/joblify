@@ -99,8 +99,9 @@ printf '%s' '<end of the relink window, e.g. 2027-01-31T00:00:00Z>' \
 `CLERK_ORPHAN_CLAIM_UNTIL` is the ISO date-time until which returning people
 get their old rows back (see Notes). Set it for **Production only**. Previews
 keep the dev keys but share the production database, so a preview sign-in
-would move a production row to a dev ID. The claim stops on its own at that
-time. After the window closes, remove the variable:
+would move a production row to a dev ID. The claim also stays off unless
+`CLERK_SECRET_KEY` is a live (`sk_live_`) key, so a revert to the dev keys
+shuts it. The claim stops on its own at that time. After the window closes, remove the variable:
 `vercel env rm CLERK_ORPHAN_CLAIM_UNTIL production -y`.
 
 > **Marketplace caveat:** the Clerk Marketplace resource *manages* the two
@@ -163,7 +164,8 @@ created on the prod instance are lost (separate user pool — see below).
   dev-mirrored row still holds their email, which is unique among active
   rows, so the first sign-in and the `user.created` webhook relink that row
   to the new ID (`lib/claim-orphaned-user.ts`). A row is claimed only
-  before `CLERK_ORPHAN_CLAIM_UNTIL` (step 5), when the new account's email is
+  before `CLERK_ORPHAN_CLAIM_UNTIL` (step 5), under a live `sk_live_` secret
+  key, when the new account's email is
   verified and the prod instance answers the lookup of the row's old Clerk ID
   with a 404 whose error code is `resource_not_found`. If the old ID still
   exists there, Clerk answers with any other 404, or the lookup fails, nothing
