@@ -50,9 +50,7 @@ export const PostJobFormSchema = z
       .string()
       .trim()
       .toUpperCase()
-      .regex(/^[A-Z]{2}$/, 'Use a 2-letter country code, e.g. UG')
-      .optional()
-      .or(z.literal('')),
+      .regex(/^[A-Z]{2}$/, 'Add a 2-letter country code, e.g. UG'),
     salaryMin: z.coerce.number().int().min(0).nullable(),
     salaryMax: z.coerce.number().int().min(0).nullable(),
     salaryCurrency: z.string().length(3).default('USD'),

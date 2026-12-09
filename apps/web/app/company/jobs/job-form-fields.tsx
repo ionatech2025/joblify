@@ -127,6 +127,7 @@ export function JobFormFields({
             label="Country"
             hint="2-letter code (e.g. UG, KE, DE). Needed for Google Jobs."
             error={errors.locationCountry?.message}
+            required
           >
             <Input
               defaultValue={defaults?.locationCountry ?? ''}

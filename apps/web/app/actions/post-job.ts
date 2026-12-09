@@ -288,7 +288,13 @@ export async function updateJob(
   };
   const changed = (keys: (keyof typeof details)[]) =>
     keys.some((key) => details[key] !== existing[key]);
-  const detailsChanged = changed(Object.keys(details) as (keyof typeof details)[]);
+  const detailsChanged = changed(
+    (Object.keys(details) as (keyof typeof details)[]).filter(
+      // Adding the country a post never had is not editing its terms: Country
+      // became required after older posts were written without one.
+      (key) => key !== 'locationCountry' || existing.locationCountry !== null,
+    ),
+  );
   const jdTextChanged = changed(['title', 'description', 'requirements']);
 
   if (jdTextChanged) {

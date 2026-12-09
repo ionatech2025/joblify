@@ -55,6 +55,7 @@ const forms: Array<{
     type: async (user) => {
       await user.type(screen.getByRole('textbox', { name: 'Title' }), 'Backend Engineer');
       await user.type(screen.getByRole('textbox', { name: 'Description' }), 'x'.repeat(60));
+      await user.type(screen.getByRole('textbox', { name: 'Country' }), 'UG');
     },
     save: 'Post job',
   },

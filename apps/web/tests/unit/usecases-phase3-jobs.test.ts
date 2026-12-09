@@ -118,6 +118,7 @@ function validJobInput(over: Record<string, unknown> = {}) {
     experienceLevel: 'SENIOR' as const,
     workMode: 'REMOTE' as const,
     location: 'Kampala, Uganda',
+    locationCountry: 'UG',
     salaryMin: 80000,
     salaryMax: 120000,
     salaryCurrency: 'USD',

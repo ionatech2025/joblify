@@ -390,7 +390,7 @@ Manual SR test on the apply funnel before each release: NVDA on Windows + VoiceO
 | Robots             | `app/robots.ts` — disallow `/api`, `/dashboard`, `/jobseeker`, `/company`, `/account`, `/admin`                                 |
 | Canonical URLs     | Root layout sets `canonical: './'` (query string stripped). The home page sets `'/'`, because `'./'` resolves to `/index` there |
 
-For Google Jobs indexing, the JSON-LD must contain: `title`, `description`, `datePosted`, `employmentType`, `hiringOrganization`, `jobLocation` (or `jobLocationType: TELECOMMUTE` for remote), and `validThrough`. The helper builds all of these.
+For Google Jobs indexing, the JSON-LD must contain: `title`, `description`, `datePosted`, `employmentType`, `hiringOrganization`, `jobLocation` with `address.addressCountry` (or `jobLocationType: TELECOMMUTE` plus `applicantLocationRequirements` for remote), and `validThrough`. The helper builds all of these. The job form requires Country because Google needs `addressCountry`.
 
 ## i18n (future)
 

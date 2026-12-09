@@ -110,6 +110,7 @@ function input(over: Record<string, unknown> = {}) {
     experienceLevel: 'SENIOR',
     workMode: 'REMOTE',
     location: 'Remote (EU)',
+    locationCountry: 'DE',
     salaryMin: 100000,
     salaryMax: 140000,
     salaryCurrency: 'EUR',
@@ -167,6 +168,12 @@ describe('postJob', () => {
     // Expected failures are RETURNED (a thrown message is redacted in prod).
     const res = await postJob(input({ description: 'too short' }));
     expect(res.ok).toBe(false);
+    expect(m.jobCreate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a job with no country, which Google for Jobs requires', async () => {
+    const res = await postJob(input({ locationCountry: '' }));
+    expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/country/i) });
     expect(m.jobCreate).not.toHaveBeenCalled();
   });
 
@@ -470,7 +477,7 @@ describe('updateJob', () => {
       salaryMax: 140000,
       salaryCurrency: 'EUR',
       salaryPeriod: 'YEAR',
-      locationCountry: null,
+      locationCountry: 'DE',
       applicationDeadline: null,
       ...over,
     };
@@ -573,6 +580,29 @@ describe('updateJob', () => {
       JOB_ID,
       input({ applicationDeadline: PAST, closed: true, location: 'Kampala' }),
     );
+    expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/expired/i) });
+    expect(m.jobUpdate).not.toHaveBeenCalled();
+  });
+
+  it('lets an expired post written without a country gain one while closing', async () => {
+    m.jobFindFirst
+      .mockResolvedValueOnce(
+        savedRow({ applicationDeadline: new Date(PAST), locationCountry: null }),
+      )
+      .mockResolvedValueOnce(null);
+    const res = await updateJob(JOB_ID, input({ applicationDeadline: PAST, closed: true }));
+    expect(res).toEqual({ ok: true, data: undefined });
+    expect(m.jobUpdate.mock.calls[0]![0].data).toMatchObject({
+      status: 'CLOSED',
+      locationCountry: 'DE',
+    });
+  });
+
+  it("keeps an expired post's existing country frozen", async () => {
+    m.jobFindFirst.mockResolvedValueOnce(
+      savedRow({ applicationDeadline: new Date(PAST), locationCountry: 'UG' }),
+    );
+    const res = await updateJob(JOB_ID, input({ applicationDeadline: PAST, closed: true }));
     expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/expired/i) });
     expect(m.jobUpdate).not.toHaveBeenCalled();
   });
