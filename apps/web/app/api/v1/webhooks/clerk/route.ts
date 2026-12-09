@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { Webhook } from 'svix';
 import type { WebhookEvent } from '@clerk/nextjs/server';
 import { db } from '@/lib/db';
+import { claimOrphanedUser } from '@/lib/claim-orphaned-user';
 import { logger } from '@/lib/observability/logger';
 
 // Clerk → Postgres user mirror. Verified via svix HMAC; idempotent upserts.
@@ -47,9 +48,10 @@ export async function POST(req: Request) {
         // adding a work email, say) — resolve it by id like lib/auth.ts's
         // provisionFromClerk does via primaryEmailAddress, or every later
         // user.updated mirrors the wrong email into Postgres.
-        const email =
-          evt.data.email_addresses?.find((e) => e.id === evt.data.primary_email_address_id)
-            ?.email_address ?? evt.data.email_addresses?.[0]?.email_address;
+        const address =
+          evt.data.email_addresses?.find((e) => e.id === evt.data.primary_email_address_id) ??
+          evt.data.email_addresses?.[0];
+        const email = address?.email_address;
         if (!email) {
           logger.warn({ clerkUserId: evt.data.id }, 'clerk user has no primary email');
           break;
@@ -58,6 +60,15 @@ export async function POST(req: Request) {
           where: { clerkUserId: evt.data.id },
           select: { email: true },
         });
+        // A returning person's row from another Clerk instance still holds this
+        // email; claim it so the upsert updates it instead of colliding on it.
+        if (!mirrored) {
+          await claimOrphanedUser({
+            clerkUserId: evt.data.id,
+            email,
+            emailVerified: address?.verification?.status === 'verified',
+          });
+        }
         // A bounce suppresses the address, not the person: a new address
         // starts deliverable, or a candidate who fixed a typo never hears
         // about an interview again.

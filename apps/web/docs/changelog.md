@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-09 — Returning people keep their accounts on production Clerk
+
+- **Sign-in no longer loops for returning people:** the production Clerk instance gives everyone who
+  signs up again a new Clerk ID. Their existing row still held their email, which is unique among
+  active rows, so creating a row for the new ID failed, `currentUser()` returned null, and gated
+  pages sent them back to sign-in. The webhook upsert failed the same way.
+- **Fix:** the first sign-in and the `user.created`/`user.updated` webhook relink that row to the new
+  Clerk ID (`lib/claim-orphaned-user.ts`), so the person keeps their profile, applications and
+  chats. It claims only for a verified email whose old Clerk ID gets a 404 with the
+  `resource_not_found` code from the current instance. It claims nothing if Clerk still has the old
+  account, answers with any other 404, or the lookup fails. Each claim logs a warning with the row
+  ID and both Clerk IDs.
+- **Time-boxed, Production only:** the claim runs only until the ISO date-time in
+  `CLERK_ORPHAN_CLAIM_UNTIL`, and an unset, unparseable or past value turns it off. It also stays off
+  unless `CLERK_SECRET_KEY` is a live (`sk_live_`) key. Only Production sets it, because previews keep the dev Clerk keys but share the production database. A preview
+  sign-in would otherwise move a production row to a dev ID. See ADR-0002.
+
 ## 2026-12-09 — The CSP follows the Clerk key
 
 - **Clerk's origin comes from the publishable key:** the enforced and Report-Only CSPs allow the

@@ -92,7 +92,17 @@ vercel env rm CLERK_WEBHOOK_SECRET production -y
 vercel env add CLERK_WEBHOOK_SECRET production                # paste whsec at prompt
 vercel env rm NEXT_PUBLIC_SITE_URL production -y
 printf '%s' 'https://<your-domain>' | vercel env add NEXT_PUBLIC_SITE_URL production
+printf '%s' '<end of the relink window, e.g. 2027-01-31T00:00:00Z>' \
+  | vercel env add CLERK_ORPHAN_CLAIM_UNTIL production
 ```
+
+`CLERK_ORPHAN_CLAIM_UNTIL` is the ISO date-time until which returning people
+get their old rows back (see Notes). Set it for **Production only**. Previews
+keep the dev keys but share the production database, so a preview sign-in
+would move a production row to a dev ID. The claim also stays off unless
+`CLERK_SECRET_KEY` is a live (`sk_live_`) key, so a revert to the dev keys
+shuts it. The claim stops on its own at that time. After the window closes, remove the variable:
+`vercel env rm CLERK_ORPHAN_CLAIM_UNTIL production -y`.
 
 > **Marketplace caveat:** the Clerk Marketplace resource *manages* the two
 > key vars and may re-sync development values over manual overrides. If a
@@ -149,8 +159,20 @@ created on the prod instance are lost (separate user pool — see below).
   automatically. Pre-launch (demo accounts only) the clean cutover is to
   start empty; if real users ever exist on dev, use Clerk's user import
   (`POST /v1/users` via the prod secret key) first.
-- The Postgres `users` table keys on `clerkUserId` — prod-instance users get
-  new IDs and mirror as new rows; stale dev-mirrored rows can be pruned with
+- **Returning people keep their rows.** The Postgres `users` table keys on
+  `clerkUserId`, and a person who signs up again on prod gets a new ID. Their
+  dev-mirrored row still holds their email, which is unique among active
+  rows, so the first sign-in and the `user.created` webhook relink that row
+  to the new ID (`lib/claim-orphaned-user.ts`). A row is claimed only
+  before `CLERK_ORPHAN_CLAIM_UNTIL` (step 5), under a live `sk_live_` secret
+  key, when the new account's email is
+  verified and the prod instance answers the lookup of the row's old Clerk ID
+  with a 404 whose error code is `resource_not_found`. If the old ID still
+  exists there, Clerk answers with any other 404, or the lookup fails, nothing
+  is claimed. Each claim logs `orphaned user claimed by a new clerk id` with
+  the row ID and both Clerk IDs. A person who first returns after the window
+  loops at sign-in until their row is relinked by hand or the window is
+  reopened. Rows of people who never return stay as they are; prune them with
   the retention/cleanup tooling.
 - After cutover, consider pointing the Vercel project's primary domain at
   `<your-domain>` everywhere user-facing (emails, sitemap, JSON-LD pick up
