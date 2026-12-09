@@ -204,30 +204,46 @@ describe('clerk webhook', () => {
         vi.unstubAllEnvs();
       });
 
-      const signedUpAgain = (status: 'verified' | 'unverified') =>
+      type Verification = { status: string; strategy: string } | null | undefined;
+      const VERIFIED = { status: 'verified', strategy: 'email_code' };
+      const signedUpAgain = (verification: Verification) =>
         m.verify.mockReturnValue({
           type: 'user.created',
           data: {
             id: 'user_prod',
             primary_email_address_id: 'ea1',
-            email_addresses: [
-              {
-                ...emailAddress('ea1', 'back@x.com'),
-                verification: { status, strategy: 'email_code' },
-              },
-            ],
+            email_addresses: [{ ...emailAddress('ea1', 'back@x.com'), verification }],
             first_name: 'Ada',
           },
         });
 
       it('relinks their old row to the new Clerk ID when the email is verified', async () => {
-        signedUpAgain('verified');
+        signedUpAgain(VERIFIED);
         expect((await POST(req())).status).toBe(200);
         expect(row).toMatchObject({ id: 'u_old', clerkUserId: 'user_prod', firstName: 'Ada' });
       });
 
-      it('leaves their old row alone when the email is unverified', async () => {
-        signedUpAgain('unverified');
+      it.each<[string, Verification]>([
+        ['unverified', { status: 'unverified', strategy: 'email_code' }],
+        ['transferable', { status: 'transferable', strategy: 'oauth_google' }],
+        ['failed', { status: 'failed', strategy: 'email_code' }],
+        ['expired', { status: 'expired', strategy: 'email_code' }],
+        ['null', null],
+        ['missing', undefined],
+      ])(
+        'leaves their old row alone when the email verification is %s',
+        async (_, verification) => {
+          signedUpAgain(verification);
+          await POST(req());
+          expect(row.clerkUserId).toBe('user_dev');
+        },
+      );
+
+      it('leaves the old row alone when the Clerk ID already has a row of its own', async () => {
+        m.findUnique.mockImplementation(async ({ where }) =>
+          where.clerkUserId === 'user_prod' ? { email: 'earlier@x.com' } : null,
+        );
+        signedUpAgain(VERIFIED);
         await POST(req());
         expect(row.clerkUserId).toBe('user_dev');
       });

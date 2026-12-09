@@ -71,13 +71,21 @@ describe('currentUser for a person returning from another Clerk instance', () =>
   // Their row from the old instance still holds the email, so creating a row
   // for the new Clerk ID collides with the active-email unique index.
   let row: { id: string; clerkUserId: string; email: string; deletedAt: Date | null };
-  const signedUpAgain = (status: 'verified' | 'unverified') =>
+  type Verification = { status: string } | null | undefined;
+  const address = (emailAddress: string, verification: Verification) => ({
+    emailAddress,
+    verification,
+  });
+  const signedUpAgain = (
+    primary: ReturnType<typeof address>,
+    emailAddresses: ReturnType<typeof address>[] = [primary],
+  ) =>
     m.clerkCurrentUser.mockResolvedValue({
       firstName: 'Ada',
       lastName: null,
       imageUrl: null,
-      primaryEmailAddress: { emailAddress: 'back@x.com', verification: { status } },
-      emailAddresses: [],
+      primaryEmailAddress: primary,
+      emailAddresses,
     });
 
   beforeEach(() => {
@@ -110,13 +118,26 @@ describe('currentUser for a person returning from another Clerk instance', () =>
   });
 
   it('gets their old row back, linked to the new Clerk ID', async () => {
-    signedUpAgain('verified');
+    signedUpAgain(address('back@x.com', { status: 'verified' }));
     await expect(currentUser()).resolves.toMatchObject({ id: 'u_old', clerkUserId: 'user_prod' });
   });
 
-  it('gets nothing while their email is unverified', async () => {
-    signedUpAgain('unverified');
+  it.each<[string, Verification]>([
+    ['unverified', { status: 'unverified' }],
+    ['transferable', { status: 'transferable' }],
+    ['failed', { status: 'failed' }],
+    ['expired', { status: 'expired' }],
+    ['null', null],
+    ['missing', undefined],
+  ])('gets nothing while their email verification is %s', async (_, verification) => {
+    signedUpAgain(address('back@x.com', verification));
     await expect(currentUser()).resolves.toBeNull();
     expect(row.clerkUserId).toBe('user_dev');
+  });
+
+  it('takes the email and its verification from the primary address, not the first', async () => {
+    const primary = address('back@x.com', { status: 'verified' });
+    signedUpAgain(primary, [address('other@x.com', { status: 'unverified' }), primary]);
+    await expect(currentUser()).resolves.toMatchObject({ id: 'u_old', clerkUserId: 'user_prod' });
   });
 });
