@@ -93,4 +93,15 @@ describe('Clerk browser SDK imports', () => {
       expect(text, rel).not.toMatch(/from\s+['"]@clerk\/nextjs['"]/);
     }
   });
+
+  it("widgets and hooks come from the provider's package, not '@clerk/nextjs'", () => {
+    // The provider is @clerk/clerk-react's. @clerk/nextjs re-exports the widgets
+    // from its own dependency, which a version bump can resolve to a second copy
+    // with a separate React context: #133 did, and sign-in and sign-up threw
+    // "useSession can only be used within <ClerkProvider />" in production.
+    const fromNext = /^\s*import\s+(?!type\b)[^;]*?from\s+['"]@clerk\/nextjs['"]/m;
+    for (const rel of Object.keys(ALLOWED)) {
+      expect(readFileSync(join(ROOT, rel), 'utf8'), rel).not.toMatch(fromNext);
+    }
+  });
 });

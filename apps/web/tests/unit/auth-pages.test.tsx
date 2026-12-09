@@ -22,8 +22,6 @@ vi.mock('@clerk/clerk-react', () => ({
   useAuth: () => ({ isLoaded: false }),
   // clerk-react renders this when its script failed to load.
   ClerkFailed: ({ children }: { children: ReactNode }) => (clerk.failed ? children : null),
-}));
-vi.mock('@clerk/nextjs', () => ({
   SignIn: () => null,
   SignUp: () => null,
   UserButton: () => null,

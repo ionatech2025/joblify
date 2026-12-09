@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-09 — Sign-in and sign-up load again
+
+- **Broken since #133 (deployed 2026-12-02):** `/sign-in` and `/sign-up` showed "could not load"
+  for everyone, and the console logged "useSession can only be used within the `<ClerkProvider />`".
+  The Dependabot group bump moved `@clerk/nextjs` to 6.39.9, which needs `@clerk/clerk-react`
+  ^5.61.12, while ours stayed at 5.61.10, so bun installed a second copy under `@clerk/nextjs`. The
+  provider came from one copy and `<SignIn>`, `<SignUp>` and `<UserButton>` from the other, and
+  React contexts are not shared across copies.
+- **Fix:** `clerk-runtime.tsx` imports the widgets from `@clerk/clerk-react`, the provider's own
+  package, so a version split cannot separate them again. `tests/unit/clerk-boundary.test.ts`
+  fails if the runtime or provider imports values from `@clerk/nextjs`.
 ## 2026-12-04 — Job removal races
 
 - **A removed job keeps its candidates closed:** a company moving a rejected candidate back to
