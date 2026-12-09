@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-09 — Home page canonical, sitemap and site name
+
+- **The home page named the wrong canonical URL:** the root layout's relative `canonical: './'`
+  resolved to `https://www.joblify.work/index` on `/`, a second URL that also answers 200. The home
+  page now sets `canonical: '/'`. `tests/e2e/critical-paths.spec.ts` checks it.
+- **The sitemap drops closed jobs:** jobs whose application deadline has passed leave
+  `/sitemap.xml`, as they already left the home page and `/jobs`. Their pages stay up and still say
+  that applications are closed.
+- **Site name and logo:** the home page carries `WebSite` and `Organization` JSON-LD, which Google
+  reads for the site name above each result and the logo beside it.
+
 ## 2026-12-09 — Returning people keep their accounts on production Clerk
 
 - **Sign-in no longer loops for returning people:** the production Clerk instance gives everyone who
@@ -37,6 +48,7 @@
 - **Fix:** `clerk-runtime.tsx` imports the widgets from `@clerk/clerk-react`, the provider's own
   package, so a version split cannot separate them again. `tests/unit/clerk-boundary.test.ts`
   fails if the runtime or provider imports values from `@clerk/nextjs`.
+
 ## 2026-12-04 — Job removal races
 
 - **A removed job keeps its candidates closed:** a company moving a rejected candidate back to
