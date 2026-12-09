@@ -380,14 +380,15 @@ Manual SR test on the apply funnel before each release: NVDA on Windows + VoiceO
 
 ## SEO
 
-| Surface            | What's done                                                                                     |
-| ------------------ | ----------------------------------------------------------------------------------------------- |
-| `<title>` per page | `export const metadata = { title: ... }` on every page                                          |
-| OG / Twitter       | `generateMetadata` on `/jobs/[slug]` and `/companies/[slug]`                                    |
-| JSON-LD JobPosting | `lib/seo/job-jsonld.ts` injected into `/jobs/[slug]`                                            |
-| Sitemap            | `app/sitemap.ts` — pulls live jobs + verified companies                                         |
-| Robots             | `app/robots.ts` — disallow `/api`, `/dashboard`, `/jobseeker`, `/company`, `/account`, `/admin` |
-| Canonical URLs     | All slugs unique (`@unique` on `job_posts.slug`, `company_profiles.slug`)                       |
+| Surface            | What's done                                                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `<title>` per page | `export const metadata = { title: ... }` on every page                                                                          |
+| OG / Twitter       | `generateMetadata` on `/jobs/[slug]` and `/companies/[slug]`                                                                    |
+| JSON-LD JobPosting | `lib/seo/job-jsonld.ts` injected into `/jobs/[slug]`                                                                            |
+| JSON-LD site name  | `WebSite` + `Organization` on the home page, for the site name and logo Google shows in results                                 |
+| Sitemap            | `app/sitemap.ts`: published jobs whose deadline is open, plus verified companies                                                |
+| Robots             | `app/robots.ts` — disallow `/api`, `/dashboard`, `/jobseeker`, `/company`, `/account`, `/admin`                                 |
+| Canonical URLs     | Root layout sets `canonical: './'` (query string stripped). The home page sets `'/'`, because `'./'` resolves to `/index` there |
 
 For Google Jobs indexing, the JSON-LD must contain: `title`, `description`, `datePosted`, `employmentType`, `hiringOrganization`, `jobLocation` with `address.addressCountry` (or `jobLocationType: TELECOMMUTE` plus `applicantLocationRequirements` for remote), and `validThrough`. The helper builds all of these. The job form requires Country because Google needs `addressCountry`.
 

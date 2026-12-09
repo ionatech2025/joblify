@@ -17,15 +17,44 @@ import { AmbientCanvas } from '@/app/components/ui/ambient';
 import { GlobeLazy } from '@/app/components/globe-lazy';
 import { formatSalary } from '@/lib/ui/salary';
 import { openDeadlineWhere } from '@/lib/jobs/deadline';
+import { safeJsonLd } from '@/lib/seo/json-ld';
 
 export const metadata = {
   title: 'Find your next role',
   description: 'Search thousands of jobs from vetted companies. Apply in one click.',
+  // The root layout's relative './' canonical resolves to /index on this route,
+  // a second URL that also answers 200, so the home page names its own.
+  alternates: { canonical: '/' },
 };
+
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
+
+// Google takes the site name shown above each result from WebSite.name on the
+// home page, and the logo beside it from Organization.logo.
+const SITE_JSON_LD = safeJsonLd({
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'WebSite',
+      '@id': `${siteUrl}/#website`,
+      name: 'Joblify',
+      url: `${siteUrl}/`,
+      publisher: { '@id': `${siteUrl}/#organization` },
+    },
+    {
+      '@type': 'Organization',
+      '@id': `${siteUrl}/#organization`,
+      name: 'Joblify',
+      url: `${siteUrl}/`,
+      logo: `${siteUrl}/logo.png`,
+    },
+  ],
+});
 
 export default function MarketingHomePage() {
   return (
     <main>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: SITE_JSON_LD }} />
       <section className="pt-6 sm:pt-8">
         <Container>
           {/* Rounded inset hero canvas: the shared ambient language wrapped in a

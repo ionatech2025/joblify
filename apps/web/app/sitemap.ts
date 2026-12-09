@@ -1,12 +1,22 @@
 import type { MetadataRoute } from 'next';
+import { connection } from 'next/server';
 import { db } from '@/lib/db';
+import { openDeadlineWhere } from '@/lib/jobs/deadline';
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  // Request-time, as it already was in production: the deadline cutoff reads the clock.
+  await connection();
   const [jobs, companies] = await Promise.all([
     db.jobPost.findMany({
-      where: { status: 'PUBLISHED', deletedAt: null, company: { deletedAt: null } },
+      // Closed-deadline jobs leave the sitemap as they leave the home page and /jobs.
+      where: {
+        status: 'PUBLISHED',
+        deletedAt: null,
+        company: { deletedAt: null },
+        ...openDeadlineWhere(),
+      },
       select: { slug: true, updatedAt: true },
       take: 5000,
       orderBy: { publishedAt: 'desc' },

@@ -1,15 +1,15 @@
 # Changelog
 
-## 2026-12-09 — Job posts need a country
+## 2026-12-09 — Home page canonical, sitemap and site name
 
-- **Country is required when posting or editing a job:** Google's JobPosting rules say the location
-  "must include the `addressCountry` property", and the free-text Location cannot supply it. None of
-  the three live jobs had one, so none qualified for Google for Jobs.
-- **Older posts are not locked out:** an expired post may still be closed or extended. Filling in a
-  country it never had does not count as editing its frozen details. Changing a country it already
-  has still does.
-- **The post-a-job e2e spec deletes its job:** it runs against the shared database, and every run
-  left an `E2E Engineer <timestamp>` posting on the public board and in the sitemap.
+- **The home page named the wrong canonical URL:** the root layout's relative `canonical: './'`
+  resolved to `https://www.joblify.work/index` on `/`, a second URL that also answers 200. The home
+  page now sets `canonical: '/'`. `tests/e2e/critical-paths.spec.ts` checks it.
+- **The sitemap drops closed jobs:** jobs whose application deadline has passed leave
+  `/sitemap.xml`, as they already left the home page and `/jobs`. Their pages stay up and still say
+  that applications are closed.
+- **Site name and logo:** the home page carries `WebSite` and `Organization` JSON-LD, which Google
+  reads for the site name above each result and the logo beside it.
 
 ## 2026-12-09 — Returning people keep their accounts on production Clerk
 
